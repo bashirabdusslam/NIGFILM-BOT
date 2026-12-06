@@ -670,6 +670,8 @@ useEffect(() => {
   ] = useState(null);
 
   const navigationReadyRef = useRef(false);
+  const authReturnFilmRef = useRef(null);
+  const [unlockSignal, setUnlockSignal] = useState(0);
 
   function pageState(nextPage, film = null) {
     return {
@@ -2264,7 +2266,14 @@ async function approveAdminPasswordReset(
 
       setPassword("");
 
-      setPage("home");
+      if (authReturnFilmRef.current) {
+        const returnFilm = authReturnFilmRef.current;
+        authReturnFilmRef.current = null;
+        setSelectedFilm(returnFilm);
+        setPage("details");
+      } else {
+        setPage("home");
+      }
     } catch (error) {
       console.error(
         "REGISTER ERROR:",
@@ -2353,7 +2362,14 @@ async function approveAdminPasswordReset(
 
       setPassword("");
 
-      setPage("home");
+      if (authReturnFilmRef.current) {
+        const returnFilm = authReturnFilmRef.current;
+        authReturnFilmRef.current = null;
+        setSelectedFilm(returnFilm);
+        setPage("details");
+      } else {
+        setPage("home");
+      }
     } catch (error) {
       console.error(
         "LOGIN ERROR:",
@@ -4582,13 +4598,20 @@ function requireAuth(mode = "login") {
   // ===================================================
 
   if ((!user || (browserBuy && !getSessionToken())) && publicPage === "auth") {
+    const continueAsGuest = () => {
+      authReturnFilmRef.current = null;
+      setAuthError("");
+      setPublicPage("landing");
+    };
+
     return (
-      <div className="auth-page">
-        <div className="auth-card">
+      <div className="auth-page nf-auth-page">
+        <div className="auth-card nf-auth">
           <button
             type="button"
             className="auth-back-home"
             onClick={() => {
+              authReturnFilmRef.current = null;
               setAuthError("");
               setPublicPage("landing");
               setPage("home");
@@ -4604,7 +4627,7 @@ function requireAuth(mode = "login") {
               );
             }}
           >
-            ← Back to Movies
+            {NfIcon.back}<span>{language === "HAUSA" ? "Koma" : "Back"}</span>
           </button>
 
           <div className="auth-logo">
@@ -4615,35 +4638,30 @@ function requireAuth(mode = "login") {
             Fina-finai a hannunka.
           </p>
 
-          <div className="auth-switch">
+          <div className="auth-switch nf-seg" role="tablist">
             <button
               type="button"
-              className={
-                authMode === "register"
-                  ? "active"
-                  : ""
-              }
-              onClick={() => {
-                setAuthMode("register");
-                setAuthError("");
-              }}
-            >
-              Register
-            </button>
-
-            <button
-              type="button"
-              className={
-                authMode === "login"
-                  ? "active"
-                  : ""
-              }
+              role="tab"
+              aria-selected={authMode !== "register"}
+              className={authMode !== "register" ? "active" : ""}
               onClick={() => {
                 setAuthMode("login");
                 setAuthError("");
               }}
             >
-              Login
+              {language === "HAUSA" ? "Shiga" : "Log in"}
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={authMode === "register"}
+              className={authMode === "register" ? "active" : ""}
+              onClick={() => {
+                setAuthMode("register");
+                setAuthError("");
+              }}
+            >
+              {language === "HAUSA" ? "Yi rajista" : "Sign up"}
             </button>
           </div>
 
@@ -4739,9 +4757,7 @@ function requireAuth(mode = "login") {
               )
             }
           >
-            {showResetPassword
-              ? "🙈"
-              : "👁"}
+{showResetPassword ? NfIcon.eyeOff : NfIcon.eye}
           </button>
         </label>
 
@@ -4839,16 +4855,16 @@ function requireAuth(mode = "login") {
               className="auth-form"
               onSubmit={handleRegister}
             >
-              <h2>Create Account</h2>
+              <h2>{language === "HAUSA" ? "Buɗe account" : "Sign up"}</h2>
 
               <p>
-                Ƙirƙiri account domin kallon
-                fina-finai da samun cikakken damar
-                NIGFILM.
+                {language === "HAUSA"
+                  ? "Ƙirƙiri account domin kallon fina-finai da samun cikakken damar NIGFILM."
+                  : "Create an account to watch films and unlock all of NIGFILM."}
               </p>
 
               <label>
-                Full Name
+                {language === "HAUSA" ? "Cikakken suna" : "Full name"}
 
                 <input
                   type="text"
@@ -4864,7 +4880,7 @@ function requireAuth(mode = "login") {
               </label>
 
               <label>
-                Phone Number
+                {language === "HAUSA" ? "Lambar waya" : "Phone number"}
 
                 <input
                   type="tel"
@@ -4907,7 +4923,7 @@ function requireAuth(mode = "login") {
                       : "Show password"
                   }
                 >
-                  {showPassword ? "🙈" : "👁"}
+                  {showPassword ? NfIcon.eyeOff : NfIcon.eye}
                 </button>
               </label>
 
@@ -4924,35 +4940,28 @@ function requireAuth(mode = "login") {
               >
                 {authLoading
                   ? "Ana ƙirƙira..."
-                  : "Create Account"}
+                  : language === "HAUSA" ? "Buɗe account" : "Create account"}
               </button>
 
-              <p className="auth-bottom-text">
-                Kana da account?{" "}
-                <button
-                  type="button"
-                  onClick={() => {
-                    setAuthMode("login");
-                    setAuthError("");
-                  }}
-                >
-                  Login
-                </button>
-              </p>
+              <button type="button" className="nf-guest-link" onClick={continueAsGuest}>
+                {language === "HAUSA" ? "Ci gaba ba tare da shiga ba" : "Continue as guest"}
+              </button>
             </form>
           ) : (
             <form
               className="auth-form"
               onSubmit={handleLogin}
             >
-              <h2>Welcome Back</h2>
+              <h2>{language === "HAUSA" ? "Shiga" : "Log in"}</h2>
 
               <p>
-                Shiga NIGFILM account ɗinka.
+                {language === "HAUSA"
+                  ? "Barka da dawowa. Shiga da lambar wayarka."
+                  : "Welcome back. Use your phone number to sign in."}
               </p>
 
               <label>
-                Phone Number
+                {language === "HAUSA" ? "Lambar waya" : "Phone number"}
 
                 <input
                   type="tel"
@@ -4994,9 +5003,15 @@ function requireAuth(mode = "login") {
                       : "Show password"
                   }
                 >
-                  {showPassword ? "🙈" : "👁"}
+                  {showPassword ? NfIcon.eyeOff : NfIcon.eye}
                 </button>
               </label>
+
+              <div className="nf-forgot-row">
+                <button type="button" className="forgot-password-link" onClick={() => { setForgotPhone(phone); setForgotStep("request"); setForgotError(""); setForgotSuccess(""); setAuthMode("forgot"); }}>
+                  {language === "HAUSA" ? "Ka manta password?" : "Forgot password?"}
+                </button>
+              </div>
 
               {authError && (
                 <div className="auth-error">
@@ -5009,24 +5024,17 @@ function requireAuth(mode = "login") {
                 className="auth-submit"
                 disabled={authLoading}
               >
-                {authLoading
-                  ? "Ana shiga..."
-                  : "Login"}
+                {NfIcon.login}
+                <span>
+                  {authLoading
+                    ? "Ana shiga..."
+                    : language === "HAUSA" ? "Shiga" : "Log in"}
+                </span>
               </button>
 
-              <p className="auth-bottom-text"><button type="button" className="forgot-password-link" onClick={() => { setForgotPhone(phone); setForgotStep("request"); setForgotError(""); setForgotSuccess(""); setAuthMode("forgot"); }}>Forgot Password?</button></p>
-<p className="auth-bottom-text">
-                Ba ka da account?{" "}
-                <button
-                  type="button"
-                  onClick={() => {
-                    setAuthMode("register");
-                    setAuthError("");
-                  }}
-                >
-                  Register
-                </button>
-              </p>
+              <button type="button" className="nf-guest-link" onClick={continueAsGuest}>
+                {language === "HAUSA" ? "Ci gaba ba tare da shiga ba" : "Continue as guest"}
+              </button>
             </form>
           )}
         </div>
@@ -5222,426 +5230,233 @@ function requireAuth(mode = "login") {
       <div className="app movie-details-page">
         {header}
 
-        <main className="movie-details" style={{ paddingTop: "10px" }}>
-          <section
-            className="nf-detail-hero"
-            style={{
-              position: "relative",
-              width: "100%",
-              minHeight: "420px",
-              borderRadius: "24px",
-              overflow: "hidden",
-              background: "linear-gradient(180deg, rgba(0,0,0,.05), rgba(0,0,0,.92))",
-              border: "1px solid rgba(212,175,55,.16)",
-              boxShadow: "0 18px 50px rgba(0,0,0,.28)",
+        <main className="movie-details nf-watch">
+          <FilmWatchStage
+            key={movie.id}
+            movie={movie}
+            posterUrl={posterSrc(movie)}
+            handlePosterError={handlePosterError}
+            canWatch={canWatchMovie}
+            trailerUrl={trailerPlayerUrl(movie)}
+            language={language}
+            priceLabel={filmPriceLabel(movie)}
+            paymentLoading={paymentLoading}
+            lockSignal={unlockSignal}
+            onBack={goBack}
+            onBuy={() => {
+              if (!user) {
+                authReturnFilmRef.current = movie;
+                requireAuth("login");
+                return;
+              }
+              buyMovie(movie);
             }}
-          >
-            <img
-              src={posterSrc(movie)}
-              alt={movie.title}
-              onError={handlePosterError}
-              style={{
-                position: "absolute",
-                inset: 0,
-                width: "100%",
-                height: "100%",
-                objectFit: "cover",
-              }}
-            />
-
-            <div
-              style={{
-                position: "absolute",
-                inset: 0,
-                background:
-                  "linear-gradient(180deg, rgba(0,0,0,.16) 0%, rgba(0,0,0,.36) 42%, rgba(0,0,0,.96) 100%)",
-              }}
-            />
-
-            <button
-              type="button"
-              onClick={goBack}
-              aria-label={language === "HAUSA" ? "Koma baya" : "Go back"}
-              style={{
-                position: "absolute",
-                top: "14px",
-                left: "14px",
-                zIndex: 2,
-                width: "42px",
-                height: "42px",
-                borderRadius: "50%",
-                border: "1px solid rgba(255,255,255,.18)",
-                background: "rgba(10,10,10,.62)",
-                color: "#fff",
-                fontSize: "21px",
-                cursor: "pointer",
-                backdropFilter: "blur(10px)",
-              }}
-            >
-              ←
-            </button>
-
-            <div
-              style={{
-                position: "absolute",
-                top: "14px",
-                right: "14px",
-                zIndex: 2,
-              }}
-            >
-              <span
-                style={{
-                  padding: "7px 10px",
-                  borderRadius: "999px",
-                  background: purchased
-                    ? "rgba(38,166,91,.90)"
-                    : hasPremium
-                      ? "rgba(212,175,55,.94)"
-                      : hasAdUnlock
-                        ? "rgba(37,99,235,.90)"
-                        : "rgba(15,15,15,.72)",
-                  color: hasPremium ? "#111" : "#fff",
-                  fontSize: "11px",
-                  fontWeight: 900,
-                  letterSpacing: ".4px",
-                  backdropFilter: "blur(8px)",
-                }}
-              >
-                {purchased
-                  ? "OWNED"
-                  : hasPremium
-                    ? "PREMIUM"
-                    : hasAdUnlock
-                      ? "UNLOCKED"
-                      : "ACCESS"}
-              </span>
-            </div>
-
-            <div
-              style={{
-                position: "relative",
-                zIndex: 1,
-                minHeight: "420px",
-                display: "flex",
-                flexDirection: "column",
-                justifyContent: "flex-end",
-                padding: "120px 18px 20px",
-                color: "#fff",
-              }}
-            >
-              <div
-                style={{
-                  display: "flex",
-                  flexWrap: "wrap",
-                  gap: "8px",
-                  marginBottom: "10px",
-                }}
-              >
-                <span
-                  style={{
-                    padding: "6px 9px",
-                    borderRadius: "999px",
-                    background: "rgba(255,255,255,.12)",
-                    border: "1px solid rgba(255,255,255,.14)",
-                    fontSize: "11px",
-                    fontWeight: 800,
-                    backdropFilter: "blur(8px)",
-                  }}
-                >
-                  🎬 {movie.category || "Movie"}
-                </span>
-
-                {purchased && (
-                  <span
-                    style={{
-                      padding: "6px 9px",
-                      borderRadius: "999px",
-                      background: "rgba(38,166,91,.18)",
-                      border: "1px solid rgba(38,166,91,.34)",
-                      fontSize: "11px",
-                      fontWeight: 800,
-                    }}
-                  >
-                    ✓ Purchased
-                  </span>
-                )}
-              </div>
-
-              <h2
-                style={{
-                  margin: 0,
-                  maxWidth: "720px",
-                  fontSize: "clamp(28px, 8vw, 44px)",
-                  lineHeight: 1.03,
-                  letterSpacing: "-.8px",
-                  textShadow: "0 3px 16px rgba(0,0,0,.55)",
-                }}
-              >
-                {movie.title}
-              </h2>
-
-              <div className="nf-detail-meta">
-                {isNewFilm(movie) && <span className="nf-chip nf-chip-new">New</span>}
-                {filmPriceLabel(movie) && <span className="nf-chip nf-chip-price">{filmPriceLabel(movie)}</span>}
-                <span>{filmStudioLabel(movie)} · HD</span>
-              </div>
-
-              <p
-                id="about"
-                style={{
-                  margin: "12px 0 0",
-                  maxWidth: "760px",
-                  fontSize: "14px",
-                  lineHeight: 1.65,
-                  color: "rgba(255,255,255,.84)",
-                  display: "-webkit-box",
-                  WebkitBoxOrient: "vertical",
-                  WebkitLineClamp: 4,
-                  overflow: "hidden",
-                }}
-              >
-                {movie.description ||
-                  "Babu cikakken bayanin wannan film tukuna."}
-              </p>
-
-              <div
-                style={{
-                  display: "grid",
-                  gridTemplateColumns: "minmax(0,1fr) auto",
-                  gap: "10px",
-                  marginTop: "18px",
-                }}
-              >
-                <button
-                  type="button"
-                 onClick={(event) => {
-  if (!user) {
-    if (!requireAuth("login")) return;
-  }
-
-  if (canWatchMovie) {
-                      document
-                        .getElementById("nigfilm-player-section")
-                        ?.scrollIntoView({
-                          behavior: "smooth",
-                          block: "start",
-                        });
-                      return;
-                    }
-
-                    openWatchOptionsAtButton(event);
-                  }}
-                  style={{
-                    minHeight: "48px",
-                    border: 0,
-                    borderRadius: "13px",
-                    background: "var(--gold)",
-                    color: "#111",
-                    fontWeight: 950,
-                    fontSize: "14px",
-                    cursor: "pointer",
-                  }}
-                >
-                  ▶{" "}
-                  {canWatchMovie
-                    ? language === "HAUSA"
-                      ? "Kalli Yanzu"
-                      : "Watch Now"
-                    : language === "HAUSA"
-                      ? "Zaɓin Kallo"
-                      : "Watch Options"}
-                </button>
-
-                <button
-                  type="button"
-                  onClick={openMyMovies}
-                  aria-label="My Movies"
-                  style={{
-                    width: "48px",
-                    height: "48px",
-                    borderRadius: "13px",
-                    border: "1px solid rgba(255,255,255,.16)",
-                    background: "rgba(15,15,15,.66)",
-                    color: "#fff",
-                    fontSize: "19px",
-                    cursor: "pointer",
-                    backdropFilter: "blur(8px)",
-                  }}
-                >
-                  🎬
-                </button>
-              </div>
-            </div>
-          </section>
-
-          <section
-            style={{
-              marginTop: "18px",
-              display: "grid",
-              gap: "14px",
+            onVip={() => {
+              if (!user) {
+                authReturnFilmRef.current = movie;
+                requireAuth("login");
+                return;
+              }
+              openPremium();
             }}
-          >
-            {!canWatchMovie && trailerPlayerUrl(movie) && (
-              <div
-                className="trailer-panel"
-                style={{
-                  margin: 0,
-                  borderRadius: "18px",
-                  overflow: "hidden",
-                }}
-              >
-                <div className="trailer-panel-heading">
-                  <span>🎞️</span>
-                  <strong>{t("trailer")}</strong>
-                </div>
-
-                <div className="bunny-player trailer-player">
-                  <iframe
-                    src={trailerPlayerUrl(movie)}
-                    title={`${movie.title} trailer`}
-                    loading="lazy"
-                    allow="accelerometer; gyroscope; autoplay; encrypted-media; picture-in-picture"
-                    allowFullScreen
-                  />
-                </div>
-              </div>
-            )}
-
-            <div
-              id="nigfilm-player-section"
-              style={{
-                scrollMarginTop: "90px",
-              }}
-            >
-              {canWatchMovie && playerUrl && (
+            badge={
+              purchased
+                ? { tone: "owned", label: language === "HAUSA" ? "NAKA NE" : "OWNED" }
+                : hasPremium
+                  ? { tone: "vip", label: "VIP" }
+                  : hasAdUnlock
+                    ? { tone: "ads", label: language === "HAUSA" ? "AN BUƊE" : "UNLOCKED" }
+                    : null
+            }
+            renderPlayer={() =>
+              playerUrl ? (
                 <BunnyMoviePlayer
-                  src={playerUrl}
+                  src={withAutoplay(playerUrl)}
                   title={movie.title}
                   filmId={movie.id}
                   userId={user?.id}
                   language={language}
                   onProgressChange={handleWatchProgressChange}
                 />
-              )}
-
-              {canWatchMovie && !playerUrl && (
+              ) : (
                 <div className="movie-security-note">
-                  ⏳ Video ɗin wannan film bai shirya a Bunny Stream ba tukuna.
+                  ⏳ {language === "HAUSA"
+                    ? "Video ɗin wannan film bai shirya ba tukuna."
+                    : "This film's video isn't ready yet."}
+                </div>
+              )
+            }
+          />
+
+          <section className="nf-film-info">
+            <img
+              className="nf-film-thumb"
+              src={posterSrc(movie)}
+              alt={movie.title}
+              onError={handlePosterError}
+            />
+            <div className="nf-film-text">
+              <div className="nf-film-kicker">
+                {[movie.studio?.name, movie.category].filter(Boolean).join(" · ") || "NIGFILM"}
+              </div>
+              <h1 className="nf-film-title">{movie.title}</h1>
+              {(movie.originalTitle || movie.original_title) && (
+                <div className="nf-film-sub">
+                  {language === "HAUSA" ? "Sunan asali" : "Original title"}: {movie.originalTitle || movie.original_title}
                 </div>
               )}
+              <div className="nf-film-sub">
+                {[
+                  movie.duration || movie.durationText || movie.runtime || "",
+                  "HD",
+                ].filter(Boolean).join(" · ")}
+              </div>
+              <div className="nf-film-chips">
+                {filmPriceLabel(movie) && <span className="nf-badge nf-badge-price">{filmPriceLabel(movie)}</span>}
+                {isNewFilm(movie) && <span className="nf-badge nf-badge-new">New</span>}
+                {movie.category && <span className="nf-badge nf-badge-outline">{movie.category}</span>}
+              </div>
             </div>
+          </section>
 
-            {(videoError || paymentError || adUnlockError) && (
-              <div className="auth-error">
-                {videoError || paymentError || adUnlockError}
-              </div>
+          <FilmActionTiles
+            key={`tiles-${movie.id}`}
+            movie={movie}
+            language={language}
+            canDownload={Boolean(canWatchMovie && (purchased || hasPremium))}
+            onDownload={() => downloadMovie(movie)}
+            onLocked={() => {
+              setUnlockSignal((value) => value + 1);
+              window.scrollTo({ top: 0, behavior: "smooth" });
+            }}
+          />
+
+          <dl className="nf-meta-list">
+            {(movie.studio?.name || movie.category) && (
+              <>
+                <dt>{language === "HAUSA" ? "Fassara" : "Dubbed by"}</dt>
+                <dd>
+                  <button
+                    type="button"
+                    className="nf-meta-link"
+                    onClick={() => {
+                      if (movie.studio?.id) {
+                        navigateTo("home");
+                        setTimeout(() => openStudio(movie.studio), 120);
+                      } else {
+                        goCategory(movie.category);
+                      }
+                    }}
+                  >
+                    {movie.studio?.name || movie.category}
+                  </button>
+                </dd>
+              </>
             )}
-
-            {adUnlockSuccess && (
-              <div className="admin-upload-success">
-                {adUnlockSuccess}
-              </div>
+            {(movie.originalTitle || movie.original_title) && (
+              <>
+                <dt>{language === "HAUSA" ? "Asali" : "Original"}</dt>
+                <dd>{movie.originalTitle || movie.original_title}</dd>
+              </>
             )}
+            {(movie.actors || movie.cast) && (
+              <>
+                <dt>{language === "HAUSA" ? "Jarumai" : "Actors"}</dt>
+                <dd className="nf-meta-accent">
+                  {Array.isArray(movie.actors || movie.cast)
+                    ? (movie.actors || movie.cast).join(", ")
+                    : movie.actors || movie.cast}
+                </dd>
+              </>
+            )}
+          </dl>
 
-            {!purchased &&
-              !hasPremium &&
-              !hasAdUnlock &&
-              adUnlockStatus && (
-                <div className="movie-security-note">
-                  📺{" "}
-                  {language === "HAUSA"
-                    ? `Tallan da aka gama: ${adUnlockStatus.watchedAds || 0}/${adUnlockStatus.requiredAds || 5}`
-                    : `Ads completed: ${adUnlockStatus.watchedAds || 0}/${adUnlockStatus.requiredAds || 5}`}
-                </div>
-              )}
+          {movie.description && (
+            <p id="about" className="nf-film-desc">{movie.description}</p>
+          )}
 
-            <div
-              style={{
-                display: "grid",
-                gridTemplateColumns:
-                  canWatchMovie && (purchased || hasPremium)
-                    ? "1fr 1fr"
-                    : "1fr",
-                gap: "10px",
-              }}
-            >
-              {canWatchMovie && (purchased || hasPremium) && (
+          {(videoError || paymentError || adUnlockError) && (
+            <div className="auth-error">
+              {videoError || paymentError || adUnlockError}
+            </div>
+          )}
+
+          {adUnlockSuccess && (
+            <div className="admin-upload-success">{adUnlockSuccess}</div>
+          )}
+
+          {!purchased && !hasPremium && (
+            <section className="nf-unlock-card">
+              <h3>{language === "HAUSA" ? "Hanyoyin buɗe film" : "Ways to unlock"}</h3>
+              <p>
+                {hasAdUnlock
+                  ? language === "HAUSA"
+                    ? "📺 An buɗe wannan film ta hanyar talla."
+                    : "📺 This movie is unlocked through ads."
+                  : language === "HAUSA"
+                    ? "Saya film, yi amfani da VIP, ko kalli talla 5 domin buɗe shi na awa 24."
+                    : "Buy the film, use VIP, or watch 5 ads to unlock it for 24 hours."}
+              </p>
+
+              <ManualPaymentButton
+                apiUrl={API_URL}
+                token={getSessionToken()}
+                kind="FILM"
+                filmId={movie.id}
+                onAccess={() => { loadMyMovies(false); loadPremiumStatus(); }}
+              />
+
+              {!hasAdUnlock && (
                 <button
                   type="button"
-                  className="secondary-button"
-                  onClick={() => downloadMovie(movie)}
-                  style={{ minHeight: "46px" }}
+                  className="watch-option-card ads-option"
+                  disabled={adWatchLoading || adUnlockLoading}
+                  onClick={() => {
+                    if (!user) {
+                      authReturnFilmRef.current = movie;
+                      requireAuth("login");
+                      return;
+                    }
+                    watchRewardedAd(movie.id);
+                  }}
                 >
-                  ⬇{" "}
-                  {language === "HAUSA"
-                    ? "Sauke Film"
-                    : "Download"}
+                  <span className="watch-option-icon">📺</span>
+                  <span className="watch-option-copy">
+                    <strong>
+                      {adWatchLoading
+                        ? language === "HAUSA" ? "Ana shirya talla..." : "Preparing Ad..."
+                        : language === "HAUSA" ? "Kalli talla 5 ka buɗe" : "Watch 5 Ads & Unlock"}
+                    </strong>
+                    <small>
+                      {`${adUnlockStatus?.watchedAds || 0}/${adUnlockStatus?.requiredAds || 5} · ${language === "HAUSA" ? "awa 24" : "24 hours"}`}
+                    </small>
+                  </span>
+                  <span className="watch-option-arrow">›</span>
                 </button>
               )}
 
               <button
                 type="button"
-                className="secondary-button"
-                onClick={goHome}
-                style={{ minHeight: "46px" }}
+                className="nf-text-link"
+                onClick={() => setTutorialOpen(true)}
               >
-                🎞️{" "}
-                {language === "HAUSA"
-                  ? "Sauran Films"
-                  : "More Movies"}
+                🎥 {language === "HAUSA" ? "Yadda ake saya / kunna VIP" : "How to buy / activate VIP"}
               </button>
-            </div>
+            </section>
+          )}
 
-            {!purchased && !hasPremium && <ManualPaymentButton apiUrl={API_URL} token={getSessionToken()}
-              kind="FILM" filmId={movie.id} onAccess={() => { loadMyMovies(false); loadPremiumStatus(); }} />}
-
-            <div
-              style={{
-                padding: "13px 14px",
-                borderRadius: "14px",
-                background:
-                  "var(--card-bg, rgba(255,255,255,.04))",
-                border:
-                  "1px solid var(--border, rgba(212,175,55,.14))",
-                fontSize: "12px",
-                lineHeight: 1.55,
-                opacity: 0.88,
-              }}
-            >
-              {purchased
-                ? language === "HAUSA"
-                  ? "✓ Wannan film yana cikin My Movies ɗinka."
-                  : "✓ This movie is in your library."
-                : hasPremium
-                  ? language === "HAUSA"
-                    ? "👑 Premium ɗinka yana aiki."
-                    : "👑 Your Premium access is active."
-                  : hasAdUnlock
-                    ? language === "HAUSA"
-                      ? "📺 An buɗe wannan film ta hanyar talla."
-                      : "📺 This movie is unlocked through ads."
-                    : language === "HAUSA"
-                      ? "Za ka iya saya, amfani da Premium, ko kallon talla 5 domin buɗe film."
-                      : "Buy the movie, use Premium, or watch 5 ads to unlock it."}
+          {purchased && (
+            <div className="nf-owned-note">
+              ✓ {language === "HAUSA" ? "Wannan film yana cikin My Movies ɗinka." : "This movie is in your library."}
             </div>
-          </section>
+          )}
 
           {relatedMovies.length > 0 && (
-            <section
-              style={{
-                marginTop: "28px",
-              }}
-            >
+            <section className="nf-related">
               <div className="row-heading">
-                <h3>
-                  {language === "HAUSA"
-                    ? "Makamantan Films"
-                    : "More Like This"}
-                </h3>
-
+                <h3>{language === "HAUSA" ? "Makamantan Films" : "More Like This"}</h3>
                 <span>{relatedMovies.length}</span>
               </div>
-
               <MovieRow
                 films={relatedMovies}
                 posterSrc={posterSrc}
@@ -11257,3 +11072,269 @@ export default App;
 
 
 
+
+// ===================================================
+// FILM WATCH STAGE (player area at top of film page)
+// ===================================================
+
+function withAutoplay(url) {
+  if (!url) return "";
+  if (/[?&]autoplay=/.test(url)) return url;
+  return `${url}${String(url).includes("?") ? "&" : "?"}autoplay=true`;
+}
+
+const NfIcon = {
+  play: (
+    <svg viewBox="0 0 24 24" width="30" height="30" aria-hidden="true"><path d="M8 5.5v13a1 1 0 0 0 1.5.86l10.4-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5Z" fill="currentColor" /></svg>
+  ),
+  lock: (
+    <svg viewBox="0 0 24 24" width="30" height="30" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><rect x="4.5" y="10.5" width="15" height="10" rx="2.5" /><path d="M8 10.5V7.8a4 4 0 0 1 8 0v2.7" /></svg>
+  ),
+  card: (
+    <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round"><rect x="3" y="5.5" width="18" height="13" rx="2.5" /><path d="M3 10h18M7 15h3" /></svg>
+  ),
+  crown: (
+    <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinejoin="round"><path d="M3.5 8.5 8 12l4-6 4 6 4.5-3.5-1.8 9.5H5.3Z" /></svg>
+  ),
+  heart: (
+    <svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round"><path d="M12 20s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.3a4.3 4.3 0 0 1 7.5 2.5C19.5 15.4 12 20 12 20Z" /></svg>
+  ),
+  heartFill: (
+    <svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true"><path d="M12 20s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.3a4.3 4.3 0 0 1 7.5 2.5C19.5 15.4 12 20 12 20Z" fill="currentColor" /></svg>
+  ),
+  share: (
+    <svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><circle cx="18" cy="5.5" r="2.5" /><circle cx="6" cy="12" r="2.5" /><circle cx="18" cy="18.5" r="2.5" /><path d="m8.2 10.8 7.6-4.1M8.2 13.2l7.6 4.1" /></svg>
+  ),
+  download: (
+    <svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19.5h14" /></svg>
+  ),
+  eye: (
+    <svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z" /><circle cx="12" cy="12" r="3" /></svg>
+  ),
+  eyeOff: (
+    <svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><path d="M3 3l18 18M10.6 6a9.6 9.6 0 0 1 1.4-.1c6 0 9.5 6.5 9.5 6.5a16 16 0 0 1-2.7 3.4M6.4 7.6A16 16 0 0 0 2.5 12S6 18.5 12 18.5a9 9 0 0 0 4-.9M9.9 9.9a3 3 0 0 0 4.2 4.2" /></svg>
+  ),
+  login: (
+    <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4M10 16l4-4-4-4M14 12H4" /></svg>
+  ),
+  back: (
+    <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M15 5l-7 7 7 7" /></svg>
+  ),
+};
+
+function FilmWatchStage({
+  movie,
+  posterUrl,
+  handlePosterError,
+  canWatch,
+  trailerUrl,
+  renderPlayer,
+  language,
+  priceLabel,
+  paymentLoading,
+  lockSignal,
+  onBuy,
+  onVip,
+  onBack,
+  badge,
+}) {
+  const [mode, setMode] = useState("poster");
+  const trailerRef = useRef(null);
+  const isHausa = language === "HAUSA";
+
+  useEffect(() => {
+    if (lockSignal > 0 && !canWatch) setMode("locked");
+  }, [lockSignal, canWatch]);
+
+  useEffect(() => {
+    if (canWatch && mode === "locked") setMode("poster");
+  }, [canWatch, mode]);
+
+  useEffect(() => {
+    if (mode !== "trailer" || !trailerRef.current) return undefined;
+    let disposed = false;
+    ensureBunnyPlayerJs()
+      .then(() => {
+        if (disposed || !trailerRef.current || !window.playerjs?.Player) return;
+        const player = new window.playerjs.Player(trailerRef.current);
+        player.on("ready", () => {
+          try {
+            player.on("ended", () => {
+              if (!disposed) setMode("locked");
+            });
+          } catch {
+            // Player without events: the unlock chip stays available.
+          }
+        });
+      })
+      .catch(() => {});
+    return () => {
+      disposed = true;
+    };
+  }, [mode]);
+
+  function handlePlay() {
+    if (canWatch) {
+      setMode("playing");
+      return;
+    }
+    setMode(trailerUrl ? "trailer" : "locked");
+  }
+
+  if (mode === "playing" && canWatch) {
+    return (
+      <section className="nf-stage nf-stage-playing" id="nigfilm-player-section">
+        {renderPlayer()}
+      </section>
+    );
+  }
+
+  return (
+    <section className="nf-stage" id="nigfilm-player-section">
+      <div className="nf-stage-frame">
+        {mode === "trailer" ? (
+          <>
+            <iframe
+              ref={trailerRef}
+              src={withAutoplay(trailerUrl)}
+              title={`${movie.title} trailer`}
+              allow="accelerometer; gyroscope; autoplay; encrypted-media; picture-in-picture"
+              allowFullScreen
+            />
+            <button type="button" className="nf-stage-skip" onClick={() => setMode("locked")}>
+              {NfIcon.lock}
+              <span>{isHausa ? "Buɗe film" : "Unlock film"}</span>
+            </button>
+          </>
+        ) : (
+          <>
+            <img className="nf-stage-backdrop" src={posterUrl} alt="" onError={handlePosterError} />
+            <div className="nf-stage-shade" />
+            {mode === "locked" ? (
+              <div className="nf-stage-lock" role="dialog" aria-label={isHausa ? "Buɗe film" : "Unlock film"}>
+                <span className="nf-stage-lock-icon">{NfIcon.lock}</span>
+                <h3>{isHausa ? "Buɗe film don ci gaba da kallo" : "Unlock to keep watching"}</h3>
+                <p>
+                  {isHausa
+                    ? "Saya cikakken film ko kunna VIP domin kallo babu tsayawa."
+                    : "Buy the full film or get VIP to watch without limits."}
+                </p>
+                <div className="nf-stage-lock-actions">
+                  <button type="button" className="nf-btn nf-btn-gold" disabled={paymentLoading} onClick={onBuy}>
+                    {NfIcon.card}
+                    <span>
+                      {paymentLoading
+                        ? isHausa ? "Ana buɗewa..." : "Opening..."
+                        : `${isHausa ? "Saya" : "Buy"} ${priceLabel || ""}`.trim()}
+                    </span>
+                  </button>
+                  <button type="button" className="nf-btn nf-btn-ghost-gold" onClick={onVip}>
+                    {NfIcon.crown}
+                    <span>{isHausa ? "Sami VIP" : "Get VIP"}</span>
+                  </button>
+                </div>
+                {trailerUrl && (
+                  <button type="button" className="nf-stage-replay" onClick={() => setMode("trailer")}>
+                    {isHausa ? "Sake kallon trailer" : "Replay trailer"}
+                  </button>
+                )}
+              </div>
+            ) : (
+              <button type="button" className="nf-stage-play" onClick={handlePlay} aria-label="Play">
+                <span className="nf-stage-play-circle">{NfIcon.play}</span>
+                <span className="nf-stage-play-label">
+                  {canWatch ? (isHausa ? "Kalla" : "Play") : trailerUrl ? (isHausa ? "Kalli trailer" : "Play trailer") : (isHausa ? "Kalla" : "Play")}
+                </span>
+              </button>
+            )}
+          </>
+        )}
+        <button type="button" className="nf-stage-back" onClick={onBack} aria-label={isHausa ? "Koma baya" : "Go back"}>
+          {NfIcon.back}
+        </button>
+        {badge && <span className={`nf-stage-badge nf-stage-badge-${badge.tone}`}>{badge.label}</span>}
+        {mode !== "trailer" && trailerUrl && !canWatch && mode !== "locked" && (
+          <span className="nf-stage-tag">TRAILER</span>
+        )}
+      </div>
+    </section>
+  );
+}
+
+const SAVED_FILMS_KEY = "nigfilm_saved_films";
+
+function readSavedFilms() {
+  try {
+    const list = JSON.parse(localStorage.getItem(SAVED_FILMS_KEY) || "[]");
+    return Array.isArray(list) ? list.map(Number) : [];
+  } catch {
+    return [];
+  }
+}
+
+function FilmActionTiles({ movie, language, canDownload, onDownload, onLocked }) {
+  const [saved, setSaved] = useState(() => readSavedFilms().includes(Number(movie.id)));
+  const [toast, setToast] = useState("");
+  const isHausa = language === "HAUSA";
+
+  useEffect(() => {
+    if (!toast) return undefined;
+    const timer = setTimeout(() => setToast(""), 2200);
+    return () => clearTimeout(timer);
+  }, [toast]);
+
+  function toggleSave() {
+    const list = readSavedFilms();
+    const id = Number(movie.id);
+    const next = list.includes(id) ? list.filter((item) => item !== id) : [...list, id];
+    try {
+      localStorage.setItem(SAVED_FILMS_KEY, JSON.stringify(next));
+    } catch {
+      // Storage unavailable; keep the in-memory state.
+    }
+    const nowSaved = next.includes(id);
+    setSaved(nowSaved);
+    setToast(nowSaved ? (isHausa ? "An ajiye film" : "Saved") : (isHausa ? "An cire film" : "Removed"));
+  }
+
+  async function share() {
+    const url = window.location.href;
+    const data = { title: movie.title, text: `${movie.title} — NIGFILM`, url };
+    try {
+      if (navigator.share) {
+        await navigator.share(data);
+        return;
+      }
+    } catch (error) {
+      if (error?.name === "AbortError") return;
+    }
+    try {
+      await navigator.clipboard.writeText(url);
+      setToast(isHausa ? "An kwafi link" : "Link copied");
+    } catch {
+      window.prompt(isHausa ? "Kwafi link:" : "Copy link:", url);
+    }
+  }
+
+  return (
+    <div className="nf-tiles">
+      <button type="button" className={`nf-tile ${saved ? "is-on" : ""}`} onClick={toggleSave} aria-pressed={saved}>
+        {saved ? NfIcon.heartFill : NfIcon.heart}
+        <span>{saved ? (isHausa ? "An ajiye" : "Saved") : (isHausa ? "Ajiye" : "Save")}</span>
+      </button>
+      <button type="button" className="nf-tile" onClick={share}>
+        {NfIcon.share}
+        <span>{isHausa ? "Raba" : "Share"}</span>
+      </button>
+      <button
+        type="button"
+        className={`nf-tile ${canDownload ? "" : "is-locked"}`}
+        onClick={canDownload ? onDownload : onLocked}
+      >
+        {NfIcon.download}
+        <span>{isHausa ? "Sauke" : "Download"}</span>
+      </button>
+      {toast && <div className="nf-toast" role="status">{toast}</div>}
+    </div>
+  );
+}

@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { App as CapacitorApp } from "@capacitor/app";
 import * as tus from "tus-js-client";
 import "./App.css";
+import "./redesign.css";
 import PublicPages from "./PublicPages";
 
 // =====================================================
@@ -1376,7 +1377,7 @@ const [
   useEffect(() => {
     if (
       user?.id &&
-      page === "premium"
+      (page === "premium" || (page === "home" && premiumPlans.length === 0))
     ) {
       loadPremiumPlans();
     }
@@ -1588,6 +1589,8 @@ const [
   // ===================================================
 
   function goHome() {
+    setActiveCategory("All");
+    setActiveStudio(null);
     navigateTo("home");
   }
 
@@ -4533,6 +4536,18 @@ const rotatingFilms = useMemo(() => {
 
   return copy.slice(0, 12);
 }, [films, rotationSeed]);
+
+const newestFilms = useMemo(() => {
+  return [...films]
+    .sort((a, b) => filmCreatedTime(b) - filmCreatedTime(a))
+    .slice(0, 10);
+}, [films]);
+
+const heroFilms = useMemo(() => {
+  const featured = films.filter((film) => film.featured);
+  const pool = featured.length >= 3 ? featured : [...featured, ...newestFilms.filter((film) => !film.featured)];
+  return pool.slice(0, 6);
+}, [films, newestFilms]);
 // ===================================================
 // GUEST AUTH GATE
 // ===================================================
@@ -5022,24 +5037,54 @@ function requireAuth(mode = "login") {
   // COMMON HEADER
   // ===================================================
 
+  function goSeries() {
+    if (page !== "home") {
+      navigateTo("home");
+    }
+
+    setTimeout(() => openFullCategory("Series"), page === "home" ? 0 : 120);
+  }
+
+  function goCategory(category) {
+    if (page !== "home") {
+      navigateTo("home");
+    }
+
+    setTimeout(() => openFullCategory(category), page === "home" ? 0 : 120);
+  }
+
   const appHeader = (
-    <header className="header">
-      <div>
-        <p className="welcome">
-          {timeGreeting()}
-{user?.fullName ? `, ${user.fullName}` : ""}
-        </p>
+    <header className="header nf-topbar">
+      <button
+        type="button"
+        className="nf-logo"
+        onClick={goHome}
+        aria-label="NIGFILM Home"
+      >
+        <img src="/nigfilm-logo.png" alt="" />
+        <span>NIG<b>FILM</b></span>
+      </button>
 
-        <div className="brand">
- 
-
-  <h1>
-    NIG<span>FILM</span>
-  </h1>
-</div>
-      </div>
+      <nav className="nf-topnav" aria-label="Main">
+        <button type="button" className={page === "home" && activeCategory === "All" ? "active" : ""} onClick={() => goCategory("All")}>Home</button>
+        <button type="button" className={page === "allMovies" ? "active" : ""} onClick={goAllMovies}>{language === "HAUSA" ? "Fina-finai" : "Movies"}</button>
+        <button type="button" className={page === "home" && activeCategory === "Series" ? "active" : ""} onClick={goSeries}>Series</button>
+        <button type="button" className={page === "home" && activeCategory === "Hausa" ? "active" : ""} onClick={() => goCategory("Hausa")}>Hausa</button>
+        <button type="button" className={page === "home" && activeCategory === "India Fassara" ? "active" : ""} onClick={() => goCategory("India Fassara")}>India Fassara</button>
+        <button type="button" className={page === "myMovies" ? "active" : ""} onClick={openMyMovies}>Library</button>
+      </nav>
 
       <div className="header-actions">
+        <button
+          type="button"
+          className="mini-control nf-icon-btn"
+          title={t("search")}
+          aria-label={t("search")}
+          onClick={goSearch}
+        >
+          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" strokeWidth="2.2" /><path d="M20 20l-3.6-3.6" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" /></svg>
+        </button>
+
         <button
           type="button"
           className="mini-control"
@@ -5055,7 +5100,7 @@ function requireAuth(mode = "login") {
 
         <button
           type="button"
-          className="mini-control"
+          className="mini-control nf-theme-toggle"
           title={t("theme")}
           onClick={() =>
             setTheme((current) =>
@@ -5068,15 +5113,31 @@ function requireAuth(mode = "login") {
 
         <button
           type="button"
-          className="profile"
-          title={t("profile")}
-          onClick={() => {
-  if (!requireAuth("login")) return;
-  openProfile();
-}}
+          className={`nf-vip-btn${hasPremium ? " active" : ""}`}
+          onClick={openPremium}
         >
-          👤
+          👑 {hasPremium ? "VIP" : "VIP"}
         </button>
+
+        {user ? (
+          <button
+            type="button"
+            className="profile"
+            title={t("profile")}
+            aria-label={t("profile")}
+            onClick={openProfile}
+          >
+            {nameInitials(user.fullName || "")}
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="nf-login-btn"
+            onClick={() => requireAuth("login")}
+          >
+            {language === "HAUSA" ? "Shiga" : "Log in"}
+          </button>
+        )}
       </div>
     </header>
   );
@@ -5163,6 +5224,7 @@ function requireAuth(mode = "login") {
 
         <main className="movie-details" style={{ paddingTop: "10px" }}>
           <section
+            className="nf-detail-hero"
             style={{
               position: "relative",
               width: "100%",
@@ -5318,7 +5380,14 @@ function requireAuth(mode = "login") {
                 {movie.title}
               </h2>
 
+              <div className="nf-detail-meta">
+                {isNewFilm(movie) && <span className="nf-chip nf-chip-new">New</span>}
+                {filmPriceLabel(movie) && <span className="nf-chip nf-chip-price">{filmPriceLabel(movie)}</span>}
+                <span>{filmStudioLabel(movie)} · HD</span>
+              </div>
+
               <p
+                id="about"
                 style={{
                   margin: "12px 0 0",
                   maxWidth: "760px",
@@ -5912,6 +5981,9 @@ function requireAuth(mode = "login") {
 
         <BottomNav
           page={page}
+          openSeries={goSeries}
+          isLoggedIn={Boolean(user)}
+          activeCategory={activeCategory}
           goHome={goHome}
           goSearch={goSearch}
           goAllMovies={goAllMovies}
@@ -6029,6 +6101,9 @@ function requireAuth(mode = "login") {
 
         <BottomNav
           page={page}
+          openSeries={goSeries}
+          isLoggedIn={Boolean(user)}
+          activeCategory={activeCategory}
           goHome={goHome}
           goSearch={goSearch}
           goAllMovies={goAllMovies}
@@ -6089,6 +6164,9 @@ if (
 
       <BottomNav
         page={page}
+        openSeries={goSeries}
+        isLoggedIn={Boolean(user)}
+        activeCategory={activeCategory}
         goHome={goHome}
         goSearch={goSearch}
         goAllMovies={goAllMovies}
@@ -7849,6 +7927,9 @@ if (page === "adminPasswordResets") {
 
         <BottomNav
           page={page}
+          openSeries={goSeries}
+          isLoggedIn={Boolean(user)}
+          activeCategory={activeCategory}
           goHome={goHome}
           goSearch={goSearch}
           goAllMovies={goAllMovies}
@@ -7872,7 +7953,7 @@ if (page === "adminPasswordResets") {
       <div className="app">
         {header}
 
-        <main className="movie-details">
+        <main className="movie-details nf-premium-page">
           <button
             type="button"
             className="back-button"
@@ -7938,10 +8019,10 @@ if (page === "adminPasswordResets") {
                   }}
                 >
                   {premiumPlans.map(
-                    (plan) => (
+                    (plan, planIndex) => (
                       <article
                         key={plan.id}
-                        className="preference-card"
+                        className={`preference-card nf-premium-plan${planIndex === (premiumPlans.length >= 3 ? 1 : premiumPlans.length - 1) && premiumPlans.length > 1 ? " popular" : ""}`}
                         style={{
                           padding: "20px",
                           display: "flex",
@@ -7950,6 +8031,9 @@ if (page === "adminPasswordResets") {
                           minHeight: "230px",
                         }}
                       >
+                        {planIndex === (premiumPlans.length >= 3 ? 1 : premiumPlans.length - 1) && premiumPlans.length > 1 && (
+                          <span className="nf-plan-flag">{language === "HAUSA" ? "Shahararre" : "Popular"}</span>
+                        )}
                         <span
                           style={{
                             fontSize: "28px",
@@ -7982,6 +8066,9 @@ if (page === "adminPasswordResets") {
                             plan.durationDays || 0
                           )}{" "}
                           days
+                          {Number(plan.durationDays || 0) > 0 && Number(plan.amount || 0) > 0
+                            ? ` · ₦${Math.round(Number(plan.amount) / Number(plan.durationDays)).toLocaleString()}/day`
+                            : ""}
                         </span>
 
                         <button
@@ -8032,6 +8119,9 @@ if (page === "adminPasswordResets") {
 
         <BottomNav
           page={page}
+          openSeries={goSeries}
+          isLoggedIn={Boolean(user)}
+          activeCategory={activeCategory}
           goHome={goHome}
           goSearch={goSearch}
           goAllMovies={goAllMovies}
@@ -8265,6 +8355,9 @@ if (page === "adminPasswordResets") {
 
         <BottomNav
           page={page}
+          openSeries={goSeries}
+          isLoggedIn={Boolean(user)}
+          activeCategory={activeCategory}
           goHome={goHome}
           goSearch={goSearch}
           goAllMovies={goAllMovies}
@@ -8287,11 +8380,9 @@ if (page === "adminPasswordResets") {
     <div className="app">
       {header}
 
-      <section className="search-section">
+      <section className="search-section nf-search">
         <div className="search-box">
-          <span>
-            🔍
-          </span>
+          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" strokeWidth="2.2" /><path d="M20 20l-3.6-3.6" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" /></svg>
 
           <input
             type="text"
@@ -8309,76 +8400,46 @@ if (page === "adminPasswordResets") {
         </div>
       </section>
 
-      <section className="hero-banner">
-        <div className="hero-overlay">
-          <span className="badge">
-            NIGFILM
-          </span>
+      {!search.trim() && activeCategory === "All" && !activeStudio && (
+        filmsLoading ? (
+          <section className="nf-hero nf-hero-skeleton" aria-hidden="true" />
+        ) : (
+          <HomeHero
+            films={heroFilms}
+            posterSrc={posterSrc}
+            openFilm={openFilm}
+            handlePosterError={handlePosterError}
+            language={language}
+          />
+        )
+      )}
 
-          <h2>
-            {language === "HAUSA" ? (
-              <>Kalli fina-finan<br />da kake so.</>
-            ) : (
-              <>Watch the movies<br />you love.</>
-            )}
-          </h2>
-
-          <p>
-            {t("premiumCinema")}
-          </p>
-
-          <button
-            type="button"
-            onClick={() => {
-              document
-                .getElementById(
-                  "movies"
-                )
-                ?.scrollIntoView(
-                  {
-                    behavior:
-                      "smooth",
-                  }
-                );
-            }}
-          >
-            🎬 {t("browseMovies")}
-          </button>
-        </div>
-      </section>
-
-      <section className="section">
-        <div className="section-heading">
-          <h2>
-            {t("categories")}
-          </h2>
-        </div>
-
+      <section className="section nf-chips-section">
         <div className="categories">
           {[
             [
               "All",
-              "🔥 All",
+              language === "HAUSA" ? "Duka" : "All",
             ],
 
             [
               "Hausa",
-              "🎬 Hausa",
+              "Hausa",
             ],
 
             [
               "India Fassara",
-              "🇮🇳 India Fassara",
+              "India Fassara",
             ],
 
             [
               "American",
-              "🇺🇸 American",
+              "American",
             ],
 
             [
               "Series",
-              "📺 Series",
+              "Series",
             ],
           ].map(
             ([
@@ -8647,7 +8708,23 @@ if (page === "adminPasswordResets") {
                   trailerLabel={t("trailer")}
                 />
               )}
+              <MovieRow
+                title={
+                  language === "HAUSA"
+                    ? "Sabbin 10 a NIGFILM"
+                    : "Top 10 newest on NIGFILM"
+                }
+                films={newestFilms}
+                posterSrc={posterSrc}
+                openFilm={openFilm}
+                handlePosterError={handlePosterError}
+                ranked
+                limit={10}
+                icon="🔥"
+              />
+
            <MovieRow
+  icon="✨"
   title={
     language === "HAUSA"
       ? "Ka Sake Gano"
@@ -8698,80 +8775,13 @@ if (page === "adminPasswordResets") {
                     : "See All"
                 }
               />
-{studios.length > 0 && (
-  <section className="section movies-section">
-    <div className="section-heading">
-      <div>
-        <p className="small-title">
-          {language === "HAUSA"
-            ? "KAMFANONIN FASSARA"
-            : "DUBBING STUDIOS"}
-        </p>
+              <StudiosGrid
+                studios={studios}
+                films={films}
+                openStudio={openStudio}
+                language={language}
+              />
 
-        <h2>
-          {language === "HAUSA"
-            ? "Studios / Companies"
-            : "Studios / Companies"}
-        </h2>
-      </div>
-    </div>
-
-    <div
-      style={{
-        display: "grid",
-        gridTemplateColumns:
-          "repeat(auto-fit, minmax(180px, 1fr))",
-        gap: "14px",
-      }}
-    >
-      {studios.map((studio) => (
-        <button
-          key={studio.id}
-          type="button"
-          className="preference-card"
-          onClick={() => openStudio(studio)}
-          style={{
-            textAlign: "left",
-            cursor: "pointer",
-            padding: "18px",
-            border: "1px solid var(--border)",
-            borderRadius: "16px",
-          }}
-        >
-          {studio.logoUrl && (
-            <img
-              src={studio.logoUrl}
-              alt={studio.name}
-              style={{
-                width: "56px",
-                height: "56px",
-                objectFit: "cover",
-                borderRadius: "12px",
-                marginBottom: "10px",
-              }}
-            />
-          )}
-
-          <strong
-            style={{
-              display: "block",
-              fontSize: "17px",
-              marginBottom: "6px",
-            }}
-          >
-            🏢 {studio.name}
-          </strong>
-
-          <small>
-            {language === "HAUSA"
-              ? "Danna ka ga fina-finansu"
-              : "Tap to view their movies"}
-          </small>
-        </button>
-      ))}
-    </div>
-  </section>
-)}
               <MovieRow
                 title={t("indiaMovies")}
                 films={films.filter((film) => {
@@ -8837,8 +8847,29 @@ if (page === "adminPasswordResets") {
           )}
       </section>
 
+      {!search.trim() && activeCategory === "All" && !activeStudio && (
+        <VipSection
+          language={language}
+          plans={premiumPlans}
+          hasPremium={hasPremium}
+          openPremium={openPremium}
+        />
+      )}
+
+      <SiteFooter
+        language={language}
+        goHome={goHome}
+        goAllMovies={goAllMovies}
+        openSeries={goSeries}
+        openPremium={openPremium}
+        openMyMovies={openMyMovies}
+      />
+
       <BottomNav
         page={page}
+        openSeries={goSeries}
+        isLoggedIn={Boolean(user)}
+        activeCategory={activeCategory}
         goHome={goHome}
         goSearch={goSearch}
           goAllMovies={goAllMovies}
@@ -8919,7 +8950,7 @@ function DashboardMovieGrid({
                 />
 
                 <span className="row-price">
-                  🔒 ACCESS
+                  {filmPriceLabel(film) || "ACCESS"}
                 </span>
 
                 <span className="row-play">
@@ -8959,6 +8990,8 @@ function MovieRow({
   limit = null,
   onSeeAll = null,
   seeAllLabel = "See All",
+  ranked = false,
+  icon = "",
 }) {
   const rowRef = useRef(null);
   const pauseUntilRef = useRef(0);
@@ -9052,38 +9085,17 @@ function MovieRow({
     films.length > limit;
 
   return (
-    <section className="movie-row-section">
+    <section className={`movie-row-section nf-row${ranked ? " nf-row-ranked" : ""}`}>
       {(title || label) && (
         <div className="row-heading">
-          <h3>{title || label}</h3>
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: "10px",
-            }}
-          >
+          <h3>{icon && <span className="nf-row-icon">{icon}</span>}{title || label}</h3>
+          {showSeeAll ? (
+            <button type="button" className="nf-see-all" onClick={onSeeAll}>
+              {seeAllLabel} ›
+            </button>
+          ) : (
             <span>{films.length}</span>
-
-            {showSeeAll && (
-              <button
-                type="button"
-                onClick={onSeeAll}
-                style={{
-                  padding: 0,
-                  border: 0,
-                  background: "transparent",
-                  color: "var(--gold)",
-                  fontSize: "11px",
-                  fontWeight: 900,
-                  cursor: "pointer",
-                  whiteSpace: "nowrap",
-                }}
-              >
-                {seeAllLabel} →
-              </button>
-            )}
-          </div>
+          )}
         </div>
       )}
 
@@ -9109,22 +9121,15 @@ function MovieRow({
           pauseAutoSlide(5000)
         }
       >
-        {displayedFilms.map((film) => (
+        {displayedFilms.map((film, filmIndex) => (
           <article
             className="row-card"
             key={film.id}
-            style={{
-              scrollSnapAlign:
-                "start",
-              flex:
-                "0 0 clamp(132px, 40vw, 180px)",
-              width:
-                "clamp(132px, 40vw, 180px)",
-              minWidth:
-                "clamp(132px, 40vw, 180px)",
-              maxWidth: "180px",
-            }}
+            style={{ scrollSnapAlign: "start" }}
           >
+            {ranked && (
+              <span className="nf-rank" aria-hidden="true">{filmIndex + 1}</span>
+            )}
             <button
               type="button"
               className="row-poster-button"
@@ -9143,8 +9148,12 @@ function MovieRow({
               />
 
               <span className="row-price">
-                🔒 ACCESS
+                {filmPriceLabel(film) || "ACCESS"}
               </span>
+
+              {isNewFilm(film) && (
+                <span className="nf-badge-new">New</span>
+              )}
 
               <span className="row-play">
                 ▶
@@ -9156,8 +9165,7 @@ function MovieRow({
                 {film.title}
               </strong>
               <span>
-                {film.category ||
-                  "Movie"}
+                {filmStudioLabel(film)}
               </span>
             </div>
           </article>
@@ -9318,7 +9326,7 @@ function VerticalMovieList({
                 </span>
 
                 <strong>
-                  🔒 ACCESS
+                  {filmPriceLabel(film) || "ACCESS"}
                 </strong>
 
                 <div
@@ -9825,7 +9833,7 @@ function MovieGrid({
 
                 {!purchased && (
                   <span className="price">
-                    🔒 ACCESS
+                    {filmPriceLabel(film) || "ACCESS"}
                   </span>
                 )}
 
@@ -10864,83 +10872,67 @@ function BottomNav({
   page,
   goHome,
   goSearch,
-   goAllMovies,
+  goAllMovies,
   loadMyMovies,
   openProfile,
+  openSeries,
+  isLoggedIn = true,
+  activeCategory = "All",
 }) {
+  const icon = (path) => (
+    <span aria-hidden="true">
+      <svg viewBox="0 0 24 24" width="22" height="22">{path}</svg>
+    </span>
+  );
+
   return (
     <>
       <div className="bottom-space" />
 
-      <nav className="bottom-nav">
+      <nav className="bottom-nav nf-bottom-nav">
         <button
           type="button"
-          className={
-            page === "home"
-              ? "active"
-              : ""
-          }
-          onClick={
-            goHome
-          }
+          className={page === "home" && activeCategory !== "Series" ? "active" : ""}
+          onClick={goHome}
         >
-          <span>🏠</span>
+          {icon(<path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" />)}
           Home
         </button>
 
         <button
           type="button"
-          onClick={
-            goSearch
-          }
+          className={page === "allMovies" ? "active" : ""}
+          onClick={goAllMovies}
         >
-          <span>🔍</span>
-          Search
-        </button>
-<button
-  type="button"
-  className={
-    page === "allMovies"
-      ? "active"
-      : ""
-  }
-  onClick={
-    goAllMovies
-  }
->
-  <span>🍿</span>
-  All Movies
-</button>
-        <button
-          type="button"
-          className={
-            page ===
-            "myMovies"
-              ? "active"
-              : ""
-          }
-          onClick={() =>
-            loadMyMovies()
-          }
-        >
-          <span>🎬</span>
-          My Movies
+          {icon(<><rect x="3" y="5" width="18" height="14" rx="2" fill="none" stroke="currentColor" strokeWidth="2" /><path d="M10 9.5v5l4.5-2.5z" fill="currentColor" /></>)}
+          Movies
         </button>
 
         <button
           type="button"
-          className={
-            page ===
-            "profile"
-              ? "active"
-              : ""
-          }
-          onClick={
-            openProfile
-          }
+          className={page === "home" && activeCategory === "Series" ? "active" : ""}
+          onClick={openSeries || goSearch}
         >
-          <span>👤</span>
-          Profile
+          {icon(<><rect x="3" y="7" width="18" height="13" rx="2" fill="none" stroke="currentColor" strokeWidth="2" /><path d="M8 3l4 4 4-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></>)}
+          Series
+        </button>
+
+        <button
+          type="button"
+          className={page === "myMovies" ? "active" : ""}
+          onClick={() => loadMyMovies()}
+        >
+          {icon(<><path d="M5 4h4v16H5zM11 4h4v16h-4z" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" /><path d="M17 5l3.5 1-3.6 14-3.4-1" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" /></>)}
+          Library
+        </button>
+
+        <button
+          type="button"
+          className={page === "profile" ? "active" : ""}
+          onClick={openProfile}
+        >
+          {icon(<><circle cx="12" cy="8" r="4" fill="none" stroke="currentColor" strokeWidth="2" /><path d="M4 21c1.2-4 4.2-6 8-6s6.8 2 8 6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /></>)}
+          {isLoggedIn ? "Profile" : "Log in"}
         </button>
       </nav>
     </>
@@ -11002,6 +10994,261 @@ async function readJson(
       `Server ya dawo da response mara JSON (${response.status}).`
     );
   }
+}
+
+// =====================================================
+// REDESIGN V2 — SHARED HELPERS + HOME COMPONENTS
+// =====================================================
+
+function filmPriceLabel(film) {
+  const price = Number(film?.price || 0);
+  return price > 0 ? `₦${price.toLocaleString()}` : "";
+}
+
+function filmCreatedTime(film) {
+  const raw = String(film?.createdAt || "");
+  const match = raw.match(/(\d{4})-(\d{2})-(\d{2})/);
+  if (!match) return 0;
+  return Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+}
+
+function isNewFilm(film, days = 7) {
+  const created = filmCreatedTime(film);
+  if (!created) return false;
+  return Date.now() - created < days * 24 * 60 * 60 * 1000;
+}
+
+function filmStudioLabel(film) {
+  return film?.studio?.name || film?.category || "NIGFILM";
+}
+
+function nameInitials(name) {
+  const words = String(name || "").trim().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return "NF";
+  if (words.length === 1) return words[0].slice(0, 2).toUpperCase();
+  return (words[0][0] + words[1][0]).toUpperCase();
+}
+
+function HomeHero({ films, posterSrc, openFilm, handlePosterError, language }) {
+  const [index, setIndex] = useState(0);
+  const pauseUntilRef = useRef(0);
+  const count = Array.isArray(films) ? films.length : 0;
+
+  useEffect(() => {
+    if (count < 2) return undefined;
+    const timer = setInterval(() => {
+      if (Date.now() < pauseUntilRef.current) return;
+      setIndex((current) => (current + 1) % count);
+    }, 6500);
+    return () => clearInterval(timer);
+  }, [count]);
+
+  if (count === 0) return null;
+
+  const safeIndex = index % count;
+
+  function goTo(next) {
+    pauseUntilRef.current = Date.now() + 12000;
+    setIndex(((next % count) + count) % count);
+  }
+
+  return (
+    <section className="nf-hero" aria-roledescription="carousel">
+      {films.map((film, slideIndex) => {
+        const price = filmPriceLabel(film);
+        const active = slideIndex === safeIndex;
+        return (
+          <article
+            key={film.id}
+            className={`nf-hero-slide${active ? " active" : ""}`}
+            aria-hidden={!active}
+          >
+            <img
+              className="nf-hero-backdrop"
+              src={posterSrc(film)}
+              alt=""
+              loading={slideIndex === 0 ? "eager" : "lazy"}
+              decoding="async"
+              onError={handlePosterError}
+            />
+            <div className="nf-hero-shade" />
+            <div className="nf-hero-body">
+              <img
+                className="nf-hero-poster"
+                src={posterSrc(film)}
+                alt={film.title}
+                loading={slideIndex === 0 ? "eager" : "lazy"}
+                decoding="async"
+                onError={handlePosterError}
+              />
+              <div className="nf-hero-text">
+                <div className="nf-hero-meta">
+                  {isNewFilm(film) && <span className="nf-chip nf-chip-new">{language === "HAUSA" ? "Sabo" : "New"}</span>}
+                  {film.featured && <span className="nf-chip nf-chip-gold">★ {language === "HAUSA" ? "Zaɓaɓɓe" : "Featured"}</span>}
+                  {price && <span className="nf-chip nf-chip-price">{price}</span>}
+                  <span className="nf-hero-studio">{filmStudioLabel(film)} · HD</span>
+                </div>
+                <h2>
+                  <button type="button" onClick={() => openFilm(film)} tabIndex={active ? 0 : -1}>
+                    {film.title}
+                  </button>
+                </h2>
+                {film.description && <p className="nf-hero-desc">{film.description}</p>}
+                <div className="nf-hero-actions">
+                  <button type="button" className="nf-btn nf-btn-primary" onClick={() => openFilm(film)} tabIndex={active ? 0 : -1}>
+                    ▶ {language === "HAUSA" ? "Kalli yanzu" : "Watch now"}
+                  </button>
+                  <button type="button" className="nf-btn nf-btn-ghost" onClick={() => openFilm(film)} tabIndex={active ? 0 : -1}>
+                    ⓘ {language === "HAUSA" ? "Bayani" : "Details"}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </article>
+        );
+      })}
+
+      {count > 1 && (
+        <>
+          <button type="button" className="nf-hero-arrow prev" aria-label="Previous" onClick={() => goTo(safeIndex - 1)}>‹</button>
+          <button type="button" className="nf-hero-arrow next" aria-label="Next" onClick={() => goTo(safeIndex + 1)}>›</button>
+          <div className="nf-hero-dots">
+            {films.map((film, dotIndex) => (
+              <button
+                key={film.id}
+                type="button"
+                aria-label={`${dotIndex + 1}`}
+                className={dotIndex === safeIndex ? "active" : ""}
+                onClick={() => goTo(dotIndex)}
+              />
+            ))}
+          </div>
+        </>
+      )}
+    </section>
+  );
+}
+
+function VipSection({ language, plans = [], hasPremium, openPremium }) {
+  const ha = language === "HAUSA";
+  const sortedPlans = [...plans].sort((a, b) => Number(a.durationDays || 0) - Number(b.durationDays || 0));
+  const popularIndex = sortedPlans.length >= 3 ? 1 : sortedPlans.length - 1;
+
+  return (
+    <section className="nf-vip" id="nf-vip">
+      <div className="nf-vip-intro">
+        <p className="nf-eyebrow">👑 NIGFILM PREMIUM</p>
+        <h2>
+          {ha ? <>Kalli fina-finai da yawa.<br /><span>Biyan kuɗi ɗaya.</span></> : <>Watch more films.<br /><span>One membership.</span></>}
+        </h2>
+        <ul>
+          <li>{ha ? "Kalli fina-finan Premium a HD" : "Stream Premium films in HD"}</li>
+          <li>{ha ? "Yana aiki a website da Android app" : "Works on the website and the Android app"}</li>
+          <li>{ha ? "Biya da kati, transfer ko USSD" : "Pay by card, transfer or USSD"}</li>
+        </ul>
+        {hasPremium && <div className="nf-vip-active">👑 {ha ? "Premium ɗinka yana aiki" : "Your Premium is active"}</div>}
+      </div>
+
+      {sortedPlans.length > 0 ? (
+        <div className="nf-plan-list">
+          {sortedPlans.map((plan, planIndex) => {
+            const amount = Number(plan.amount || 0);
+            const days = Number(plan.durationDays || 0);
+            const perDay = days > 0 ? Math.round(amount / days) : 0;
+            const popular = planIndex === popularIndex && sortedPlans.length > 1;
+            return (
+              <button
+                type="button"
+                key={plan.id}
+                className={`nf-plan-card${popular ? " popular" : ""}`}
+                onClick={openPremium}
+              >
+                {popular && <span className="nf-plan-flag">{ha ? "Shahararre" : "Popular"}</span>}
+                <span className="nf-plan-name">{plan.name || plan.id}</span>
+                <strong>₦{amount.toLocaleString()}</strong>
+                <small>{days} {ha ? "kwanaki" : "days"}{perDay ? ` · ₦${perDay.toLocaleString()}/${ha ? "rana" : "day"}` : ""}</small>
+                <span className="nf-plan-cta">{hasPremium ? (ha ? "Ƙara Premium" : "Extend") : (ha ? "Zaɓi" : "Choose plan")}</span>
+              </button>
+            );
+          })}
+        </div>
+      ) : (
+        <div className="nf-plan-list">
+          <button type="button" className="nf-plan-card popular" onClick={openPremium}>
+            <span className="nf-plan-flag">👑 Premium</span>
+            <span className="nf-plan-name">{ha ? "Tsare-tsaren Premium" : "Premium plans"}</span>
+            <small>{ha ? "Shiga ka ga farashi da tsare-tsare" : "Log in to see prices and plans"}</small>
+            <span className="nf-plan-cta">{ha ? "Duba tsare-tsare" : "See plans"}</span>
+          </button>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function StudiosGrid({ studios = [], films = [], openStudio, language }) {
+  if (!Array.isArray(studios) || studios.length === 0) return null;
+  return (
+    <section className="nf-studios" id="nf-studios">
+      <div className="row-heading">
+        <h3>{language === "HAUSA" ? "Kamfanonin Fassara" : "Dubbing studios"}</h3>
+      </div>
+      <div className="nf-studio-grid">
+        {studios.map((studio) => {
+          const total = films.filter((film) => Number(film.studioId) === Number(studio.id)).length;
+          return (
+            <button key={studio.id} type="button" className="nf-studio-card" onClick={() => openStudio(studio)}>
+              {studio.logoUrl ? (
+                <img src={studio.logoUrl} alt="" loading="lazy" />
+              ) : (
+                <span className="nf-studio-initials">{nameInitials(studio.name)}</span>
+              )}
+              <strong>{studio.name}</strong>
+              <small>{total} {language === "HAUSA" ? "fina-finai" : "films"}</small>
+            </button>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
+function SiteFooter({ language, goHome, goAllMovies, openSeries, openPremium, openMyMovies }) {
+  const ha = language === "HAUSA";
+  return (
+    <footer className="nf-footer">
+      <div className="nf-footer-brand">
+        <div className="nf-logo">
+          <img src="/nigfilm-logo.png" alt="" />
+          <span>NIG<b>FILM</b></span>
+        </div>
+        <p>{ha ? "Gidan fina-finan Hausa da fassara." : "Your home for Hausa and dubbed films."}</p>
+      </div>
+      <div className="nf-footer-cols">
+        <div>
+          <strong>{ha ? "Kallo" : "Watch"}</strong>
+          <button type="button" onClick={goHome}>Home</button>
+          <button type="button" onClick={goAllMovies}>{ha ? "Fina-finai" : "Movies"}</button>
+          <button type="button" onClick={openSeries}>Series</button>
+          <button type="button" onClick={openPremium}>Premium</button>
+        </div>
+        <div>
+          <strong>{ha ? "Account" : "Account"}</strong>
+          <button type="button" onClick={openMyMovies}>{ha ? "Fina-finai na" : "My Movies"}</button>
+        </div>
+        <div>
+          <strong>{ha ? "Kamfani" : "Company"}</strong>
+          <a href="/about.html">About</a>
+          <a href="/contact.html">Contact</a>
+        </div>
+        <div>
+          <strong>Legal</strong>
+          <a href="/privacy.html">Privacy Policy</a>
+        </div>
+      </div>
+      <p className="nf-footer-copy">© {new Date().getFullYear()} NIGFILM. All rights reserved.</p>
+    </footer>
+  );
 }
 
 export default App;

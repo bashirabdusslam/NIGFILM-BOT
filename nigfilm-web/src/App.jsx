@@ -5168,9 +5168,15 @@ function requireAuth(mode = "login") {
           )
       );
 
+    // Debug test APK only (VITE_DEBUG_FREE_WATCH=true in the CI debug build):
+    // skip the old 5-ads gate so the AdMob interstitials can be tested.
+    const debugFreeWatch =
+      String(import.meta.env.VITE_DEBUG_FREE_WATCH || "") === "true";
+
     const canWatchMovie =
       purchased ||
-      (!selectedFilm.hiddenFromCatalog && (hasPremium || hasAdUnlock));
+      (!selectedFilm.hiddenFromCatalog &&
+        (hasPremium || hasAdUnlock || debugFreeWatch));
 
     const purchasedFilm =
       findPurchasedMovie(

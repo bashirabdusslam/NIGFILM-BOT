@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { App as CapacitorApp } from "@capacitor/app";
+import { AppUpdate, AppUpdateAvailability } from "@capawesome/capacitor-app-update";
 
 // Shows an in-app notice when a newer Android build is on the Play Store.
 export function AppUpdatePrompt({ apiUrl, language }) {
@@ -10,28 +11,41 @@ export function AppUpdatePrompt({ apiUrl, language }) {
     if (!window.Capacitor?.isNativePlatform?.()) return;
     let cancelled = false;
     (async () => {
+      let current = 0, latest = 0, forced = false, url = "", playAllowed = false;
+      // 1) Ask Google Play directly: works automatically for every Play release.
       try {
-        const info = await CapacitorApp.getInfo();
-        const current = Number(info?.build) || 0;
-        const res = await fetch(`${apiUrl}/api/app-version`, { cache: "no-store" });
-        const data = await res.json();
-        const a = data?.android || {};
-        if (cancelled || !current || !a.latestVersionCode || a.latestVersionCode <= current) return;
-        const skipped = Number(localStorage.getItem("nf-update-skipped") || 0);
-        const forced = a.minVersionCode > current;
-        if (!forced && skipped >= a.latestVersionCode) return;
-        setUpdate({ forced, latest: a.latestVersionCode, url: a.storeUrl });
+        const info = await AppUpdate.getAppUpdateInfo();
+        current = Number(info?.currentVersionCode) || 0;
+        if (info?.updateAvailability === AppUpdateAvailability.UPDATE_AVAILABLE) {
+          latest = Number(info.availableVersionCode) || current + 1;
+          playAllowed = !!info.immediateUpdateAllowed;
+        }
       } catch {}
+      // 2) Optional server override (ANDROID_MIN_VERSION_CODE forces an update).
+      try {
+        if (!current) current = Number((await CapacitorApp.getInfo())?.build) || 0;
+        const res = await fetch(`${apiUrl}/api/app-version`, { cache: "no-store" });
+        const a = (await res.json())?.android || {};
+        url = a.storeUrl || "";
+        if (a.latestVersionCode > Math.max(current, latest)) latest = a.latestVersionCode;
+        forced = !!current && a.minVersionCode > current;
+      } catch {}
+      if (cancelled || !current || latest <= current) return;
+      const skipped = Number(localStorage.getItem("nf-update-skipped") || 0);
+      if (!forced && skipped >= latest) return;
+      setUpdate({ forced, latest, url: url || "https://play.google.com/store/apps/details?id=com.nigfilm.app", playAllowed });
     })();
     return () => { cancelled = true; };
   }, [apiUrl]);
 
   if (!update) return null;
 
-  const openStore = () => {
-    const market = "market://details?id=com.nigfilm.app";
-    try { window.location.href = market; } catch {}
-    setTimeout(() => window.open(update.url, "_system"), 600);
+  const openStore = async () => {
+    if (update.playAllowed) {
+      try { await AppUpdate.performImmediateUpdate(); return; } catch {}
+    }
+    try { await AppUpdate.openAppStore(); return; } catch {}
+    window.open(update.url, "_system");
   };
   const later = () => {
     localStorage.setItem("nf-update-skipped", String(update.latest));

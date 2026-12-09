@@ -1,0 +1,83 @@
+name: Android release AAB (signed, Play Store)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: nigfilm-web
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Check signing secrets
+        env:
+          KS: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          SP: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KA: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KP: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          missing=""
+          [ -n "$KS" ] || missing="$missing ANDROID_KEYSTORE_BASE64"
+          [ -n "$SP" ] || missing="$missing ANDROID_KEYSTORE_PASSWORD"
+          [ -n "$KA" ] || missing="$missing ANDROID_KEY_ALIAS"
+          [ -n "$KP" ] || missing="$missing ANDROID_KEY_PASSWORD"
+          if [ -n "$missing" ]; then echo "Missing secrets:$missing"; exit 1; fi
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: nigfilm-web/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - run: npm ci
+      - name: Build web (real ads, push ON)
+        run: npm run build
+      - run: npx cap sync android
+      - name: Write keystore + key.properties (never committed)
+        working-directory: nigfilm-web/android
+        env:
+          KS: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          SP: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KA: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KP: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          echo "$KS" | tr -d '\r\n ' | base64 -d > app/release.jks
+          {
+            echo "storeFile=release.jks"
+            echo "storePassword=$SP"
+            echo "keyAlias=$KA"
+            echo "keyPassword=$KP"
+          } > key.properties
+      - name: Gradle bundleRelease
+        working-directory: nigfilm-web/android
+        run: chmod +x gradlew && ./gradlew bundleRelease --no-daemon
+      - name: Verify AAB is signed
+        working-directory: nigfilm-web/android
+        run: |
+          jarsigner -verify app/build/outputs/bundle/release/app-release.aab | tail -3
+          jarsigner -verify app/build/outputs/bundle/release/app-release.aab | grep -q "jar verified"
+      - name: Remove signing files
+        if: always()
+        working-directory: nigfilm-web/android
+        run: rm -f app/release.jks key.properties
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nigfilm-release-aab
+          path: nigfilm-web/android/app/build/outputs/bundle/release/*.aab
+      - name: Publish AAB as private release asset
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cp android/app/build/outputs/bundle/release/app-release.aab NIGFILM-release.aab
+          gh release delete release-aab --yes --cleanup-tag || true
+          gh release create release-aab NIGFILM-release.aab --prerelease --target "$(git rev-parse HEAD)" \
+            --title "NIGFILM release AAB (Play Store)" --notes "Wannan ne za a ɗora a Play Console."

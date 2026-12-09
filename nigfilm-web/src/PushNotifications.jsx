@@ -264,7 +264,7 @@ export function AdminNotifications({apiUrl,token,adminUserId}) {
   return <section className="nf-card">
     <h2>Notifications</h2>
     <p>Tura sanarwa zuwa Android ko da app baya buɗe. Ka fara da gwaji a wayarka.</p>
-    {data && !data.configured && <p role="status">Ba a saita Firebase a backend ba tukuna.</p>}
+    {data && !data.configured && <p role="status">Ba a saita Firebase a backend ba tukuna.{data.configProblem ? ` (${data.configProblem})` : ""}</p>}
     {error && <p className="nf-error" role="alert">{error}</p>}
     {notice && <p className="nf-notice" role="status">{notice}</p>}
     <form className="nf-push-form" onSubmit={send}>

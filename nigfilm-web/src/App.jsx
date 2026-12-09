@@ -8870,6 +8870,37 @@ if (page === "adminPasswordResets") {
                     : "See All"
                 }
               />
+
+              {/* Rows for categories the admin added (Profile > Categories). */}
+              {categories
+                .filter(
+                  (category) =>
+                    !["hausa", "india fassara", "american", "series"].includes(
+                      category.name.trim().toLowerCase()
+                    )
+                )
+                .map((category) => {
+                  const categoryFilms = films.filter((film) =>
+                    filmMatchesCategory(film, category)
+                  );
+                  if (!categoryFilms.length) return null;
+                  return (
+                    <MovieRow
+                      key={`cat-row-${category.id}`}
+                      title={category.name}
+                      films={categoryFilms}
+                      posterSrc={posterSrc}
+                      openFilm={openFilm}
+                      handlePosterError={handlePosterError}
+                      autoSlide
+                      limit={8}
+                      onSeeAll={() => openFullCategory(category.name)}
+                      seeAllLabel={
+                        language === "HAUSA" ? "Duba Duk" : "See All"
+                      }
+                    />
+                  );
+                })}
             </div>
           )}
       </section>

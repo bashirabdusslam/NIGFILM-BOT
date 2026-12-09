@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "276399090665",
+    "project_id": "nigfilm-43464",
+    "storage_bucket": "nigfilm-43464.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:276399090665:android:fe9b8f0b6dbe727358b978",
+        "android_client_info": {
+          "package_name": "com.nigfilm.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDYhrkgwxW9sRJ6hWfQhrD1gFHAit00crs"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

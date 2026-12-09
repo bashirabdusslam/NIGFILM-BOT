@@ -4049,3 +4049,9 @@ h1 > .nf-icon, h2 > .nf-icon, h3 > .nf-icon {
 :root[data-theme="WHITE_GOLD"] .watch-options-header h3 {
   color: var(--text, #17140d);
 }
+
+/* Poster size back to the earlier bigger cards (about 40vw on phones),
+   now as grid columns so cards sit side by side without overlapping. */
+@media (max-width: 760px) {
+  .movie-row { grid-auto-columns: clamp(132px, 40vw, 180px); gap: 10px; }
+}

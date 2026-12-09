@@ -6,6 +6,9 @@ on:
     branches: [admob-interstitial]
     paths: ['nigfilm-web/**', '.github/workflows/android-debug.yml']
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -36,3 +39,12 @@ jobs:
         with:
           name: nigfilm-debug-apk
           path: nigfilm-web/android/app/build/outputs/apk/debug/*.apk
+      - name: Publish APK as test pre-release
+        working-directory: nigfilm-web
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cp android/app/build/outputs/apk/debug/app-debug.apk NIGFILM-debug.apk
+          gh release delete debug-test --yes --cleanup-tag || true
+          gh release create debug-test NIGFILM-debug.apk --prerelease --target "$GITHUB_SHA" \
+            --title "NIGFILM debug (test ads)" --notes "Gwaji kawai. Tallan Google na gwaji. Kada a saka a Play Store."

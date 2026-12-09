@@ -5186,8 +5186,13 @@ function requireAuth(mode = "login") {
     // interstitial before the film and every 5 minutes of playback
     // (replaces the old "watch 5 ads" unlock inside the app; the web
     // keeps the old unlock).
+    // Only once we know the viewer did not buy and has no Premium, so a
+    // free viewer can never slip in without ads while status is loading.
     const freeWithAds =
-      isAdMobSupported() || debugFreeWatch;
+      (isAdMobSupported() || debugFreeWatch) &&
+      !myMoviesLoading &&
+      premiumStatus !== null &&
+      !premiumLoading;
 
     const canWatchMovie =
       purchased ||
@@ -10604,6 +10609,8 @@ function BunnyMoviePlayer({
             <AdBreakOverlay
               countdown={adBreaks.countdown}
               adActive={adBreaks.adActive}
+              locked={adBreaks.locked}
+              onRetry={adBreaks.retryAd}
               language={language}
             />
 

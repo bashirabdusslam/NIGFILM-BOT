@@ -7,7 +7,8 @@
 //     "Ad in 5..." countdown -> pause -> interstitial -> resume at the
 //     exact same second.
 //  - Never shown while the app is in the background.
-//  - If an ad fails to load/show, the film just continues.
+//  - If an ad fails to load/show, the film stays LOCKED (paused) until an
+//    ad is watched or the user buys the film / gets Premium.
 //  - Seeking forward does not count as watched time.
 // Buyers of the film and Premium users get `enabled = false`: no ads.
 
@@ -52,6 +53,8 @@ export function useInterstitialBreaks({
 }) {
   const [countdown, setCountdown] = useState(null);
   const [adActive, setAdActive] = useState(false);
+  const [locked, setLocked] = useState(false);
+  const lockedRef = useRef(false);
 
   const enabledRef = useRef(false);
   const serverEnabledRef = useRef(true);
@@ -64,6 +67,7 @@ export function useInterstitialBreaks({
   const durationRef = useRef(0);
   const busyRef = useRef(false);
   const countdownTimerRef = useRef(null);
+  const lockResumeAtRef = useRef(0);
 
   enabledRef.current = Boolean(enabled) && isAdMobSupported();
 
@@ -116,6 +120,7 @@ export function useInterstitialBreaks({
       setAdActive(true);
 
       let resumeAt = 0;
+      let adShown = false;
 
       try {
         try {
@@ -127,16 +132,37 @@ export function useInterstitialBreaks({
         resumeAt = await getCurrentTime(player);
 
         // Resolves when the ad closes, or right away if it failed to load.
-        await showInterstitialAd();
+        const result = await showInterstitialAd();
+        adShown = Boolean(result?.shown);
       } catch {
-        // never block the film
+        adShown = false;
       } finally {
-        watchedRef.current = 0;
         lastSecondsRef.current = null;
 
         const current = playerRef.current;
 
-        if (current) {
+        // No ad -> no film. Stay paused behind the lock screen
+        // (only when the app is on screen; background is not a failure).
+        const mustLock =
+          !adShown && isActive() && isAppInForeground();
+
+        if (mustLock) {
+          exitFullscreenSafe();
+          lockedRef.current = true;
+          setLocked(true);
+          lockResumeAtRef.current = resumeAt;
+          try {
+            current?.pause();
+          } catch {
+            // ignore
+          }
+        } else {
+          watchedRef.current = 0;
+          lockedRef.current = false;
+          setLocked(false);
+        }
+
+        if (current && !mustLock) {
           try {
             if (resumeAt > 0) current.setCurrentTime(resumeAt);
           } catch {
@@ -187,7 +213,23 @@ export function useInterstitialBreaks({
       }, 1000);
     }
 
+    function enforceLock() {
+      if (!lockedRef.current || !isActive()) return false;
+      try {
+        playerRef.current?.pause();
+      } catch {
+        // ignore
+      }
+      return true;
+    }
+
+    function retryAd() {
+      if (busyRef.current) return;
+      runAdBreak();
+    }
+
     function handlePlay() {
+      if (enforceLock()) return;
       if (
         !isActive() ||
         prerollDoneRef.current ||
@@ -205,6 +247,8 @@ export function useInterstitialBreaks({
       if (Number.isFinite(duration) && duration > 0) {
         durationRef.current = duration;
       }
+
+      if (enforceLock()) return;
 
       if (!Number.isFinite(seconds)) return;
 
@@ -249,6 +293,8 @@ export function useInterstitialBreaks({
 
     function reset() {
       cancelCountdown();
+      lockedRef.current = false;
+      setLocked(false);
       prerollDoneRef.current = false;
       playbackStartedRef.current = false;
       watchedRef.current = 0;
@@ -261,6 +307,11 @@ export function useInterstitialBreaks({
       handleTimeUpdate,
       cancelCountdown,
       reset,
+      retryAd,
+      unlock() {
+        lockedRef.current = false;
+        setLocked(false);
+      },
     };
   });
 
@@ -273,6 +324,7 @@ export function useInterstitialBreaks({
   useEffect(() => {
     if (!enabled || !isAdMobSupported()) {
       api.cancelCountdown();
+      api.unlock();
       return undefined;
     }
 
@@ -311,13 +363,63 @@ export function useInterstitialBreaks({
   return {
     countdown,
     adActive,
+    locked,
+    retryAd: api.retryAd,
     handlePlay: api.handlePlay,
     handleTimeUpdate: api.handleTimeUpdate,
   };
 }
 
-export function AdBreakOverlay({ countdown, adActive, language }) {
+export function AdBreakOverlay({
+  countdown,
+  adActive,
+  locked,
+  onRetry,
+  language,
+}) {
   const hausa = language === "HAUSA";
+
+  if (locked && !adActive) {
+    return (
+      <div
+        style={{
+          position: "absolute",
+          inset: 0,
+          zIndex: 41,
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "center",
+          justifyContent: "center",
+          gap: "12px",
+          background: "rgba(0,0,0,.9)",
+          color: "#fff",
+          textAlign: "center",
+          padding: "18px",
+        }}
+      >
+        <div style={{ fontWeight: 900, fontSize: "15px" }}>
+          {hausa
+            ? "Talla bai samu ba. Sai ka kalli talla ko ka siya film domin ci gaba."
+            : "No ad available. Watch an ad or buy the film to continue."}
+        </div>
+        <button
+          type="button"
+          onClick={onRetry}
+          style={{
+            padding: "10px 18px",
+            borderRadius: "999px",
+            border: "none",
+            background: "#d4af37",
+            color: "#111",
+            fontWeight: 900,
+            fontSize: "14px",
+          }}
+        >
+          {hausa ? "Sake gwada talla" : "Try ad again"}
+        </button>
+      </div>
+    );
+  }
 
   if (adActive) {
     return (

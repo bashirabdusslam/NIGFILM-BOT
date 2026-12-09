@@ -307,52 +307,7 @@ app.get(
     }
   }
 );
-// ======================================================
-// GET CATEGORIES
-// ======================================================
-
-app.get(
-  "/api/categories",
-  async (req, res) => {
-    try {
-      const films =
-        await prisma.film.findMany({
-          where: { hiddenFromCatalog: false },
-          select: {
-            category: true,
-          },
-        });
-
-      const categories = [
-        ...new Set(
-          films
-            .map(
-              (film) =>
-                film.category
-            )
-            .filter(Boolean)
-        ),
-      ].sort();
-
-      return res.status(200).json({
-        success: true,
-        count: categories.length,
-        categories,
-      });
-    } catch (error) {
-      console.error(
-        "❌ GET CATEGORIES API ERROR:",
-        error
-      );
-
-      return res.status(500).json({
-        success: false,
-        message:
-          "An samu matsala wajen ɗauko categories.",
-      });
-    }
-  }
-);
+// GET /api/categories now lives in handlers/categories.js (admin-managed).
 
 // ======================================================
 // SEARCH FILMS

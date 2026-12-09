@@ -5182,10 +5182,17 @@ function requireAuth(mode = "login") {
     const debugFreeWatch =
       String(import.meta.env.VITE_DEBUG_FREE_WATCH || "") === "true";
 
+    // Android app: free viewers watch straight away with an AdMob
+    // interstitial before the film and every 5 minutes of playback
+    // (replaces the old "watch 5 ads" unlock inside the app; the web
+    // keeps the old unlock).
+    const freeWithAds =
+      isAdMobSupported() || debugFreeWatch;
+
     const canWatchMovie =
       purchased ||
       (!selectedFilm.hiddenFromCatalog &&
-        (hasPremium || hasAdUnlock || debugFreeWatch));
+        (hasPremium || hasAdUnlock || freeWithAds));
 
     const purchasedFilm =
       findPurchasedMovie(
@@ -5573,6 +5580,7 @@ function requireAuth(mode = "login") {
             {!purchased &&
               !hasPremium &&
               !hasAdUnlock &&
+              !freeWithAds &&
               adUnlockStatus && (
                 <div className="movie-security-note">
                   <Icon name="tv" />{" "}
@@ -5647,6 +5655,10 @@ function requireAuth(mode = "login") {
                   ? language === "HAUSA"
                     ? <><Icon name="crown" /> Premium ɗinka yana aiki.</>
                     : <><Icon name="crown" /> Your Premium access is active.</>
+                  : freeWithAds && !hasAdUnlock
+                    ? language === "HAUSA"
+                      ? <><Icon name="tv" /> Kallo kyauta da talla: talla kafin fim, sannan duk minti 5. Saya ko Premium babu talla.</>
+                      : <><Icon name="tv" /> Free with ads: one before the film, then every 5 minutes. Buy or Premium for no ads.</>
                   : hasAdUnlock
                     ? language === "HAUSA"
                       ? <><Icon name="tv" /> An buɗe wannan film ta hanyar talla.</>

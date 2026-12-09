@@ -948,6 +948,13 @@ useEffect(() => {
     setWatchOptionsOpen,
   ] = useState(false);
 
+  // Android app: films the viewer chose to watch free with AdMob ads
+  // (from "Watch Options" -> "Watch free with ads").
+  const [
+    adFreeChoiceIds,
+    setAdFreeChoiceIds,
+  ] = useState(() => new Set());
+
   const [
     watchOptionsPosition,
     setWatchOptionsPosition,
@@ -5188,8 +5195,13 @@ function requireAuth(mode = "login") {
     // keeps the old unlock).
     // Only once we know the viewer did not buy and has no Premium, so a
     // free viewer can never slip in without ads while status is loading.
+    const appAdsMode =
+      isAdMobSupported() || debugFreeWatch;
+
+    // Free-with-ads starts only after the viewer picks it in Watch Options.
     const freeWithAds =
-      (isAdMobSupported() || debugFreeWatch) &&
+      appAdsMode &&
+      adFreeChoiceIds.has(Number(selectedFilm.id)) &&
       !myMoviesLoading &&
       premiumStatus !== null &&
       !premiumLoading;
@@ -5882,10 +5894,31 @@ function requireAuth(mode = "login") {
                       type="button"
                       className="watch-option-card ads-option"
                       disabled={
-                        adWatchLoading ||
-                        adUnlockLoading
+                        !appAdsMode &&
+                        (adWatchLoading ||
+                          adUnlockLoading)
                       }
                       onClick={() => {
+                        if (appAdsMode) {
+                          // App: watch free with AdMob (ad before the
+                          // film, then each ad opens the next 5 min).
+                          setAdFreeChoiceIds((current) => {
+                            const next = new Set(current);
+                            next.add(Number(movie.id));
+                            return next;
+                          });
+                          setWatchOptionsOpen(false);
+                          setTimeout(() => {
+                            document
+                              .getElementById("nigfilm-player-section")
+                              ?.scrollIntoView({
+                                behavior: "smooth",
+                                block: "start",
+                              });
+                          }, 120);
+                          return;
+                        }
+
                         watchRewardedAd(
                           movie.id
                         );
@@ -5897,7 +5930,11 @@ function requireAuth(mode = "login") {
 
                       <span className="watch-option-copy">
                         <strong>
-                          {adWatchLoading
+                          {appAdsMode
+                            ? language === "HAUSA"
+                              ? "Kalli Kyauta da Talla"
+                              : "Watch Free with Ads"
+                            : adWatchLoading
                             ? language === "HAUSA"
                               ? "Ana shirya talla..."
                               : "Preparing Ad..."
@@ -5905,7 +5942,11 @@ function requireAuth(mode = "login") {
                         </strong>
 
                         <small>
-                          {language === "HAUSA"
+                          {appAdsMode
+                            ? language === "HAUSA"
+                              ? "Talla kafin film, sannan talla duk minti 5."
+                              : "An ad before the film, then one every 5 minutes."
+                            : language === "HAUSA"
                             ? `Kalli talla 5 ka buɗe wannan film na awa 24. ${adUnlockStatus?.watchedAds || 0}/${adUnlockStatus?.requiredAds || 5}`
                             : `Watch 5 ads to unlock this movie for 24 hours. ${adUnlockStatus?.watchedAds || 0}/${adUnlockStatus?.requiredAds || 5}`}
                         </small>

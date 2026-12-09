@@ -43,9 +43,16 @@ function parseServiceAccount(raw) {
   }
   return {};
 }
+const PROJECT_ID_RE = /^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/;
+// FCM_PROJECT_ID may be pasted with quotes or spaces; fall back to the key file's project_id.
+function pickProjectId(account) {
+  const fromEnv = String(process.env.FCM_PROJECT_ID || "").trim().replace(/^["']|["']$/g, "").trim();
+  if (PROJECT_ID_RE.test(fromEnv)) return fromEnv;
+  return String(account.project_id || "").trim();
+}
 const config = () => {
   const account = parseServiceAccount(process.env.FCM_SERVICE_ACCOUNT_JSON);
-  const projectId = process.env.FCM_PROJECT_ID || account.project_id;
+  const projectId = pickProjectId(account);
   if (!/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/.test(projectId || "") ||
       typeof account.client_email !== "string" || !account.client_email.includes("@")) {
     throw new Error("FCM_CONFIG");
@@ -59,7 +66,7 @@ const configProblem = () => {
   if (!raw.trim()) return "FCM_SERVICE_ACCOUNT_JSON is empty";
   const account = parseServiceAccount(raw);
   if (!Object.keys(account).length) return `FCM_SERVICE_ACCOUNT_JSON is not valid JSON (length ${raw.length}, starts with "${raw.trim().slice(0, 1)}")`;
-  const projectId = process.env.FCM_PROJECT_ID || account.project_id;
+  const projectId = pickProjectId(account);
   if (!/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/.test(projectId || "")) return "project id missing or invalid";
   if (typeof account.client_email !== "string" || !account.client_email.includes("@")) return `client_email missing (keys: ${Object.keys(account).join(",")})`;
   if (typeof account.private_key !== "string") return "private_key missing";

@@ -4,7 +4,6 @@ on:
   workflow_dispatch:
   push:
     branches: [admob-interstitial]
-    paths: ['nigfilm-web/**', '.github/workflows/android-debug.yml']
 
 permissions:
   contents: write
@@ -36,7 +35,9 @@ jobs:
       - run: npx cap sync android
       - name: Gradle assembleDebug
         working-directory: nigfilm-web/android
-        run: chmod +x gradlew && ./gradlew assembleDebug --no-daemon
+        # Debug package is com.nigfilm.app.debug; the Firebase file only knows
+        # com.nigfilm.app, so drop it here (push is off in this test build).
+        run: rm -f app/google-services.json && chmod +x gradlew && ./gradlew assembleDebug --no-daemon
       - uses: actions/upload-artifact@v4
         with:
           name: nigfilm-debug-apk

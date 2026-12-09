@@ -3418,11 +3418,20 @@ async function buyMovie(
         throw new Error(data?.message || "An kasa shirya download.");
       }
 
+      let savedTo = "";
       if (isNativeApp) {
-        // Android app: Capacitor hands URLs outside the app to the
-        // phone's browser (Chrome), which saves the file because the
-        // server sends "Content-Disposition: attachment".
-        window.location.href = fileUrl;
+        // Android app: save straight into Downloads/NIGFILM with the
+        // phone's download manager (progress shows in notifications),
+        // without opening Chrome.
+        try {
+          const { registerPlugin } = await import("@capacitor/core");
+          const NativeDownload = registerPlugin("NativeDownload");
+          const safeName = (data?.filename || `${film.title || "NIGFILM"}.mp4`);
+          const result = await NativeDownload.download({ url: fileUrl, filename: safeName, title: film.title || "NIGFILM" });
+          savedTo = result?.location || "";
+        } catch (nativeError) {
+          window.location.href = fileUrl;
+        }
       } else {
         // Web: the attachment header makes the browser save the file
         // and stay on this page (Chrome shows it in Downloads; iPhone
@@ -3440,8 +3449,8 @@ async function buyMovie(
       setVideoError("");
       setDownloadNotice(
         language === "HAUSA"
-          ? "Download ya fara. Duba Downloads a wayarka."
-          : "Download started. Check your phone's Downloads."
+          ? (savedTo ? "Download ya fara. Duba notification; zai shiga Downloads/NIGFILM." : "Download ya fara. Duba Downloads a wayarka.")
+          : (savedTo ? "Download started. Watch the notification; it saves to Downloads/NIGFILM." : "Download started. Check your phone's Downloads.")
       );
       window.setTimeout(() => setDownloadNotice(""), 10000);
     } catch (error) {

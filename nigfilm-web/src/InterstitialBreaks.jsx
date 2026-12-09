@@ -3,9 +3,11 @@
 // =====================================================
 // Rules (Android app, free users only - the caller passes `enabled`):
 //  1. Before playback starts: one interstitial, then the film plays.
-//  2. Every N minutes of real playback (default 5, server can override):
-//     "Ad in 5..." countdown -> pause -> interstitial -> resume at the
-//     exact same second.
+//  2. Each ad unlocks only the next N minutes of the FILM (default 5,
+//     server can override): watch the pre-roll -> minutes 0-5 open.
+//     At minute 5: "Ad in 5..." -> pause -> interstitial -> minutes 5-10
+//     open, and so on. Seeking past the open part jumps back to the
+//     limit and asks for the next ad first.
 //  - Never shown while the app is in the background.
 //  - If an ad fails to load/show, the film stays LOCKED (paused) until an
 //    ad is watched or the user buys the film / gets Premium.
@@ -63,6 +65,8 @@ export function useInterstitialBreaks({
   const prerollDoneRef = useRef(false);
   const playbackStartedRef = useRef(false);
   const watchedRef = useRef(0);
+  // Film position (seconds) the viewer may watch up to. null = no ad yet.
+  const allowedUntilRef = useRef(null);
   const lastSecondsRef = useRef(null);
   const durationRef = useRef(0);
   const busyRef = useRef(false);
@@ -108,7 +112,7 @@ export function useInterstitialBreaks({
       });
     }
 
-    async function runAdBreak() {
+    async function runAdBreak(forcedResumeAt) {
       const player = playerRef.current;
 
       if (!player || busyRef.current) return;
@@ -129,7 +133,17 @@ export function useInterstitialBreaks({
           // ignore
         }
 
-        resumeAt = await getCurrentTime(player);
+        resumeAt = Number.isFinite(forcedResumeAt)
+          ? forcedResumeAt
+          : await getCurrentTime(player);
+
+        // Never resume beyond the part already paid for with ads.
+        if (
+          allowedUntilRef.current !== null &&
+          resumeAt > allowedUntilRef.current
+        ) {
+          resumeAt = allowedUntilRef.current;
+        }
 
         // Resolves when the ad closes, or right away if it failed to load.
         const result = await showInterstitialAd();
@@ -158,6 +172,12 @@ export function useInterstitialBreaks({
           }
         } else {
           watchedRef.current = 0;
+          if (adShown) {
+            // This ad opens the next N minutes of the film.
+            allowedUntilRef.current =
+              Math.max(allowedUntilRef.current ?? 0, resumeAt) +
+              intervalSecondsRef.current;
+          }
           lockedRef.current = false;
           setLocked(false);
         }
@@ -225,7 +245,7 @@ export function useInterstitialBreaks({
 
     function retryAd() {
       if (busyRef.current) return;
-      runAdBreak();
+      runAdBreak(lockResumeAtRef.current);
     }
 
     function handlePlay() {
@@ -259,10 +279,7 @@ export function useInterstitialBreaks({
 
       const delta = seconds - last;
 
-      // Only real forward playback counts (not seeks, not rewinds).
-      if (delta <= 0 || delta > MAX_PLAYBACK_STEP_SECONDS) return;
-
-      if (!playbackStartedRef.current) {
+      if (!playbackStartedRef.current && delta > 0 && delta <= MAX_PLAYBACK_STEP_SECONDS) {
         playbackStartedRef.current = true;
 
         // Pre-roll fallback when the "play" event was missed (autoplay).
@@ -275,18 +292,35 @@ export function useInterstitialBreaks({
 
       if (!isActive()) return;
 
-      watchedRef.current += delta;
+      const limit = allowedUntilRef.current;
 
+      // No ad watched yet (pre-roll still running or failed -> locked).
+      if (limit === null) return;
+
+      // The rest of the film is shorter than 30 s: let it finish.
+      const total = durationRef.current;
+      if (total > 0 && total - limit < SKIP_NEAR_END_SECONDS) return;
+
+      // Past the open part (played on, or seeked ahead): go back to the
+      // limit and show the next ad before anything more is watched.
+      if (seconds > limit + 1) {
+        cancelCountdown();
+        try {
+          playerRef.current?.pause();
+          playerRef.current?.setCurrentTime(limit);
+        } catch {
+          // ignore
+        }
+        lastSecondsRef.current = limit;
+        runAdBreak(limit);
+        return;
+      }
+
+      // Warn a few seconds before the limit.
       if (
-        watchedRef.current >= intervalSecondsRef.current &&
+        seconds >= limit - AD_COUNTDOWN_SECONDS &&
         !countdownTimerRef.current
       ) {
-        const total = durationRef.current;
-
-        if (total > 0 && total - seconds < SKIP_NEAR_END_SECONDS) {
-          return;
-        }
-
         startCountdown();
       }
     }
@@ -298,6 +332,7 @@ export function useInterstitialBreaks({
       prerollDoneRef.current = false;
       playbackStartedRef.current = false;
       watchedRef.current = 0;
+      allowedUntilRef.current = null;
       lastSecondsRef.current = null;
       durationRef.current = 0;
     }

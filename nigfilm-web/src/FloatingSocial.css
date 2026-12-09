@@ -1,0 +1,22 @@
+.nf-social {
+  position: fixed; left: 0; top: 0; z-index: 9000;
+  display: flex; flex-direction: column; gap: 12px;
+  touch-action: none; user-select: none; -webkit-user-select: none;
+  transition: transform .25s ease;
+}
+.nf-social.is-dragging { transition: none; }
+.nf-social-btn {
+  width: 52px; height: 52px; border-radius: 50%;
+  display: grid; place-items: center;
+  border: 2px solid var(--gold, #d4af37);
+  box-shadow: 0 6px 18px rgba(0,0,0,.55), 0 0 0 4px rgba(212,175,55,.12);
+  -webkit-tap-highlight-color: transparent;
+  transition: transform .15s ease, box-shadow .15s ease;
+}
+.nf-social-btn:active { transform: scale(.92); }
+.nf-social.is-dragging .nf-social-btn { transform: scale(1.06); box-shadow: 0 10px 26px rgba(0,0,0,.65), 0 0 0 6px rgba(212,175,55,.22); }
+.nf-social-btn.tg { background: linear-gradient(145deg, #37aee2, #1e88c7); }
+.nf-social-btn.wa { background: linear-gradient(145deg, #2fe06d, #128c3e); }
+.nf-social-btn.wa { animation: nfPulse 2.8s ease-in-out infinite; }
+@keyframes nfPulse { 0%,100% { box-shadow: 0 6px 18px rgba(0,0,0,.55), 0 0 0 0 rgba(37,211,102,.45);} 50% { box-shadow: 0 6px 18px rgba(0,0,0,.55), 0 0 0 9px rgba(37,211,102,0);} }
+:fullscreen .nf-social, video:fullscreen ~ .nf-social { display: none; }

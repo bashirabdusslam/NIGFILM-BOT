@@ -31,6 +31,7 @@ jobs:
         run: npm run build
         env:
           VITE_ADMOB_TEST_ADS: "true"
+          VITE_DISABLE_PUSH: "true"
       - run: npx cap sync android
       - name: Gradle assembleDebug
         working-directory: nigfilm-web/android

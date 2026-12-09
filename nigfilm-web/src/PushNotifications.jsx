@@ -69,7 +69,9 @@ export function useAndroidPush(apiUrl,session) {
   const [openFilmId,setOpenFilmId] = useState(null);
   const [ready,setReady] = useState(false);
   const registrationTimer = useRef();
-  const supported = isAndroid();
+  // Debug test builds have no Firebase config (google-services.json), and
+  // PushNotifications.register() crashes the app without it.
+  const supported = isAndroid() && String(import.meta.env.VITE_DISABLE_PUSH || "") !== "true";
   const currentSession = () => localStorage.getItem(sessionKey) === session;
   useEffect(() => {
     if (supported && !session) void firstLaunchPermission().catch(() => {});

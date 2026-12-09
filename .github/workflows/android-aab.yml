@@ -18,12 +18,13 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
-      - uses: android-actions/setup-android@v3
       - run: npm ci
       - run: npm run build
       - run: npx cap sync android
-      - run: chmod +x android/gradlew && cd android && ./gradlew bundleRelease --no-daemon
+      - run: chmod +x android/gradlew && cd android && ./gradlew assembleDebug bundleRelease --no-daemon
       - uses: actions/upload-artifact@v4
         with:
-          name: nigfilm-aab
-          path: nigfilm-web/android/app/build/outputs/bundle/release/*.aab
+          name: nigfilm-android
+          path: |
+            nigfilm-web/android/app/build/outputs/apk/debug/*.apk
+            nigfilm-web/android/app/build/outputs/bundle/release/*.aab

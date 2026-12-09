@@ -5,6 +5,7 @@ import { makeFilmMediaTicket, publicTrailer, validFilmMediaTicket } from "./hand
 import { findPasswordResetUser, requestPasswordReset } from "./handlers/passwordResetRequests.js";
 import { registerPaymentSettings } from "./handlers/paymentSettings.js";
 import { registerCategories } from "./handlers/categories.js";
+import { registerHouseAds } from "./handlers/houseAds.js";
 import { flutterwaveReady, isFlutterwaveReference, registerFlutterwave, verifyFlutterwaveFilmByReference } from "./handlers/flutterwave.js";
 import { validPaystackWebhook } from "./handlers/paymentWebhookSignatures.js";
 ﻿import { registerAdminTransactions } from "./handlers/adminTransactions.js";
@@ -154,9 +155,13 @@ registerBunnyFilmHandler();
 // GET ALL FILMS
 // ======================================================
 
+// Admin ad settings (AdMob on/off, interval, source mode) + house ads ("My Ads").
+const adControls = registerHouseAds({ app, prisma, requireAdmin });
+
 // Android in-app update notice + app ad settings. Set ANDROID_LATEST_VERSION_CODE after each Play release;
 // ANDROID_MIN_VERSION_CODE forces the update for builds older than it.
-app.get("/api/app-version", (req, res) => {
+
+app.get("/api/app-version", async (req, res) => {
   const num = (v) => { const n = Number(String(v || "").trim()); return Number.isSafeInteger(n) && n > 0 ? n : 0; };
   res.set("Cache-Control", "no-store");
   res.json({
@@ -166,13 +171,11 @@ app.get("/api/app-version", (req, res) => {
       minVersionCode: num(process.env.ANDROID_MIN_VERSION_CODE),
       storeUrl: process.env.ANDROID_UPDATE_URL?.trim() || "https://play.google.com/store/apps/details?id=com.nigfilm.app",
     },
-    // AdMob interstitials in the Android app (free users only).
-    // ADMOB_INTERSTITIAL_INTERVAL_MINUTES: minutes of playback between ads (default 5, 2-60).
-    // ADMOB_INTERSTITIAL_ENABLED=false turns the ads off without a new app release.
-    ads: {
-      interstitialEnabled: String(process.env.ADMOB_INTERSTITIAL_ENABLED || "").trim().toLowerCase() !== "false",
-      interstitialIntervalMinutes: Math.min(60, Math.max(2, Number(process.env.ADMOB_INTERSTITIAL_INTERVAL_MINUTES) || 5)),
-    },
+    // Ads in the Android app (free users only). Saved admin values
+    // (Admin -> "Talla / Ads") win; otherwise the env vars:
+    // ADMOB_INTERSTITIAL_INTERVAL_MINUTES (default 5, 2-60) and
+    // ADMOB_INTERSTITIAL_ENABLED=false.
+    ads: await adControls.getAppAdsConfig(),
   });
 });
 

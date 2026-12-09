@@ -13,8 +13,18 @@
 //    ad is watched or the user buys the film / gets Premium.
 //  - Seeking forward does not count as watched time.
 // Buyers of the film and Premium users get `enabled = false`: no ads.
+//
+// Ad source (Admin -> "Talla / Ads"):
+//  - "admob": AdMob; if it fails, a house ad ("My Ads") instead.
+//  - "house": house ads; AdMob only when there is no house ad.
+//  - "mixed": alternate AdMob / house ad, each falling back to the other.
+//  - AdMob OFF: house ads only. AdMob OFF and no house ads: no ads at all
+//    (same as the old kill switch).
+//  A finished house ad counts exactly like a watched AdMob ad.
 
 import { useEffect, useRef, useState } from "react";
+import { HouseAdOverlay } from "./HouseAds";
+import { pickHouseAd } from "./houseAdUtils";
 import {
   AD_COUNTDOWN_SECONDS,
   AD_INTERVAL_MINUTES_DEFAULT,
@@ -57,9 +67,19 @@ export function useInterstitialBreaks({
   const [adActive, setAdActive] = useState(false);
   const [locked, setLocked] = useState(false);
   const lockedRef = useRef(false);
+  // House ad on screen: { ad, key } or null.
+  const [houseAd, setHouseAd] = useState(null);
+  const houseResolveRef = useRef(null);
+  const lastHouseAdIdRef = useRef(null);
+  const breakCountRef = useRef(0);
+  const apiUrlRef = useRef(apiUrl);
+  apiUrlRef.current = apiUrl;
 
   const enabledRef = useRef(false);
   const serverEnabledRef = useRef(true);
+  const admobEnabledRef = useRef(true);
+  const sourceModeRef = useRef("admob");
+  const houseAdsRef = useRef([]);
   const intervalSecondsRef = useRef(AD_INTERVAL_MINUTES_DEFAULT * 60);
 
   const prerollDoneRef = useRef(false);
@@ -79,6 +99,60 @@ export function useInterstitialBreaks({
   const [api] = useState(() => {
     const isActive = () =>
       enabledRef.current && serverEnabledRef.current;
+
+    function applyConfig(config) {
+      serverEnabledRef.current = Boolean(config.enabled);
+      admobEnabledRef.current = config.admobEnabled !== false;
+      sourceModeRef.current = config.sourceMode || "admob";
+      houseAdsRef.current = Array.isArray(config.houseAds) ? config.houseAds : [];
+      intervalSecondsRef.current = Math.max(
+        60,
+        Math.round(config.intervalMinutes * 60)
+      );
+    }
+
+    // Shows one house ad; resolves { shown: true } when "Continue" is tapped.
+    function showHouseAd() {
+      const ad = pickHouseAd(houseAdsRef.current, lastHouseAdIdRef.current);
+      if (!ad || !isAppInForeground()) return Promise.resolve({ shown: false });
+      lastHouseAdIdRef.current = ad.id;
+      exitFullscreenSafe();
+      return new Promise((resolve) => {
+        houseResolveRef.current = resolve;
+        setHouseAd({ ad, key: `${ad.id}-${Date.now()}` });
+      });
+    }
+
+    function finishHouseAd(shown) {
+      const resolve = houseResolveRef.current;
+      houseResolveRef.current = null;
+      setHouseAd(null);
+      resolve?.({ shown });
+    }
+
+    // One ad from the source the admin picked, falling back to the other.
+    async function showAnyAd() {
+      const admob = admobEnabledRef.current;
+      const house = houseAdsRef.current.length > 0;
+      const mode = sourceModeRef.current;
+      breakCountRef.current += 1;
+
+      let order;
+      if (!admob) order = ["house"];
+      else if (mode === "house") order = ["house", "admob"];
+      else if (mode === "mixed") {
+        order = breakCountRef.current % 2 === 1 ? ["admob", "house"] : ["house", "admob"];
+      } else order = ["admob", "house"];
+
+      for (const source of order) {
+        if (source === "house" && !house) continue;
+        if (!isAppInForeground()) return { shown: false };
+        const result =
+          source === "admob" ? await showInterstitialAd() : await showHouseAd();
+        if (result?.shown) return result;
+      }
+      return { shown: false };
+    }
 
     function cancelCountdown() {
       if (countdownTimerRef.current) {
@@ -145,8 +219,15 @@ export function useInterstitialBreaks({
           resumeAt = allowedUntilRef.current;
         }
 
-        // Resolves when the ad closes, or right away if it failed to load.
-        const result = await showInterstitialAd();
+        // Pick up admin changes (cached a few minutes).
+        try {
+          applyConfig(await loadAdConfig(apiUrlRef.current));
+        } catch {
+          // keep the last config
+        }
+
+        // Resolves when the ad closes, or right away if no ad could be shown.
+        const result = isActive() ? await showAnyAd() : { shown: false };
         adShown = Boolean(result?.shown);
       } catch {
         adShown = false;
@@ -327,6 +408,7 @@ export function useInterstitialBreaks({
 
     function reset() {
       cancelCountdown();
+      if (houseResolveRef.current) finishHouseAd(false);
       lockedRef.current = false;
       setLocked(false);
       prerollDoneRef.current = false;
@@ -343,6 +425,8 @@ export function useInterstitialBreaks({
       cancelCountdown,
       reset,
       retryAd,
+      finishHouseAd,
+      applyConfig,
       unlock() {
         lockedRef.current = false;
         setLocked(false);
@@ -368,13 +452,13 @@ export function useInterstitialBreaks({
     loadAdConfig(apiUrl).then((config) => {
       if (cancelled) return;
 
-      serverEnabledRef.current = config.enabled;
-      intervalSecondsRef.current = Math.max(
-        60,
-        Math.round(config.intervalMinutes * 60)
-      );
+      api.applyConfig(config);
 
-      if (config.enabled) {
+      // Get an AdMob ad ready when AdMob may be used.
+      if (
+        config.admobEnabled !== false &&
+        (config.sourceMode !== "house" || !config.houseAds?.length)
+      ) {
         preloadInterstitial();
       }
     });
@@ -393,12 +477,20 @@ export function useInterstitialBreaks({
     [api]
   );
 
-  useEffect(() => () => api.cancelCountdown(), [api]);
+  useEffect(
+    () => () => {
+      api.cancelCountdown();
+      if (houseResolveRef.current) api.finishHouseAd(false);
+    },
+    [api]
+  );
 
   return {
     countdown,
     adActive,
     locked,
+    houseAd,
+    finishHouseAd: api.finishHouseAd,
     retryAd: api.retryAd,
     handlePlay: api.handlePlay,
     handleTimeUpdate: api.handleTimeUpdate,
@@ -411,8 +503,23 @@ export function AdBreakOverlay({
   locked,
   onRetry,
   language,
+  houseAd,
+  onHouseAdDone,
+  apiUrl,
 }) {
   const hausa = language === "HAUSA";
+
+  if (houseAd?.ad) {
+    return (
+      <HouseAdOverlay
+        key={houseAd.key}
+        ad={houseAd.ad}
+        language={language}
+        apiUrl={apiUrl}
+        onDone={() => onHouseAdDone?.(true)}
+      />
+    );
+  }
 
   if (locked && !adActive) {
     return (

@@ -510,3 +510,35 @@ model FilmCategory {
   createdAt DateTime @default(now())
   updatedAt DateTime @default(now()) @updatedAt
 }
+
+// Admin ad settings for the Android app (row id = 1). A null value falls
+// back to the server env (ADMOB_INTERSTITIAL_ENABLED / _INTERVAL_MINUTES).
+model AdSettings {
+  id              Int      @id
+  admobEnabled    Boolean?
+  intervalMinutes Int?
+  sourceMode      String?
+  updatedBy       Int?
+  updatedAt       DateTime @default(now())
+}
+
+// Owner's own ads ("My Ads"): VIDEO or ACTION (button that opens a link).
+model HouseAd {
+  id          Int      @id @default(autoincrement())
+  type        String
+  title       String   @default("")
+  body        String   @default("")
+  videoUrl    String   @default("")
+  imageUrl    String   @default("")
+  buttonLabel String   @default("")
+  targetUrl   String   @default("")
+  minSeconds  Int      @default(15)
+  weight      Int      @default(1)
+  enabled     Boolean  @default(true)
+  impressions Int      @default(0)
+  clicks      Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @default(now())
+
+  @@index([enabled])
+}

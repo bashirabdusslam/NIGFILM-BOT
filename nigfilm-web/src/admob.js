@@ -115,35 +115,73 @@ export function onForegroundChange(fn) {
 // SERVER CONFIG (interval + kill switch)
 // -----------------------------------------------------
 
+// Admin panel (Talla / Ads) decides: AdMob on/off, minutes each ad unlocks,
+// ad source mode ("admob" | "house" | "mixed") and the owner's house ads.
+// Cached for a few minutes so a change in admin reaches running apps.
+const AD_CONFIG_TTL_MS = 5 * 60 * 1000;
+const AD_MODES = ["admob", "house", "mixed"];
+
 let adConfigPromise = null;
+let adConfigLoadedAt = 0;
+
+function readHouseAds(apiUrl) {
+  return fetch(`${apiUrl}/api/house-ads`, { cache: "no-store" })
+    .then((res) => (res.ok ? res.json() : null))
+    .then((data) => (Array.isArray(data?.ads) ? data.ads : []))
+    .catch(() => []);
+}
 
 export function loadAdConfig(apiUrl) {
-  if (adConfigPromise) {
+  if (adConfigPromise && Date.now() - adConfigLoadedAt < AD_CONFIG_TTL_MS) {
     return adConfigPromise;
   }
 
   const fallback = {
     enabled: true,
+    admobEnabled: true,
     intervalMinutes: AD_INTERVAL_MINUTES_DEFAULT,
+    sourceMode: "admob",
+    houseAds: [],
   };
+
+  const previous = adConfigPromise;
+  adConfigLoadedAt = Date.now();
 
   adConfigPromise = fetch(`${apiUrl}/api/app-version`, {
     cache: "no-store",
   })
     .then((res) => res.json())
-    .then((data) => {
+    .then(async (data) => {
       const ads = data?.ads || {};
       const minutes = Number(ads.interstitialIntervalMinutes);
+      const admobEnabled =
+        typeof ads.admobEnabled === "boolean"
+          ? ads.admobEnabled
+          : ads.interstitialEnabled !== false;
+      const sourceMode = AD_MODES.includes(ads.sourceMode)
+        ? ads.sourceMode
+        : "admob";
+      // Older servers have no house ads; skip the extra request.
+      const houseAds =
+        Number(ads.houseAdsCount) > 0 ? await readHouseAds(apiUrl) : [];
 
       return {
-        enabled: ads.interstitialEnabled !== false,
+        // Ads run when AdMob is on or there is at least one house ad.
+        enabled: admobEnabled || houseAds.length > 0,
+        admobEnabled,
         intervalMinutes:
           Number.isFinite(minutes) && minutes > 0
             ? minutes
             : AD_INTERVAL_MINUTES_DEFAULT,
+        sourceMode,
+        houseAds,
       };
     })
-    .catch(() => fallback);
+    .catch(() => {
+      // Offline: keep the last good config, retry on the next call.
+      adConfigLoadedAt = 0;
+      return previous || fallback;
+    });
 
   return adConfigPromise;
 }

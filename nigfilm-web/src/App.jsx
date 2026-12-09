@@ -10,6 +10,7 @@ import * as tus from "tus-js-client";
 import "./App.css";
 import { Icon } from "./Icons";
 import AdminCategories from "./AdminCategories";
+import AdminAds from "./AdminAds";
 import { DEFAULT_CATEGORIES, categoryIconName, filmMatchesCategory, normalizeCategories } from "./categories";
 
 // =====================================================
@@ -6282,6 +6283,11 @@ if (
       ? <AdminCategories apiUrl={API_URL} token={getSessionToken()} onBack={openProfile} onChange={applyCategories} />
       : <main><p>Admin access required.</p><button onClick={goHome}>Home</button></main>}</div>;
   }
+  if (page === "adminAds") {
+    return <div className="app">{header}{user?.role === "ADMIN"
+      ? <AdminAds apiUrl={API_URL} token={getSessionToken()} onBack={openProfile} />
+      : <main><p>Admin access required.</p><button onClick={goHome}>Home</button></main>}</div>;
+  }
   if (page === "adminTransactions") {
     return <div className="app">{header}{user?.role === "ADMIN"
       ? <AdminTransactions apiUrl={API_URL} token={getSessionToken()} onBack={openProfile} />
@@ -8423,6 +8429,7 @@ if (page === "adminPasswordResets") {
 {user?.role === "ADMIN" && <button type="button" className="secondary-button" onClick={() => navigateTo("adminNotifications")}><Icon name="bell" /> {language === "HAUSA" ? "Tura sanarwa" : "Send notifications"}</button>}
 {user?.role === "ADMIN" && <button type="button" className="secondary-button" onClick={() => navigateTo("adminTransactions")}><Icon name="receipt" /> Dukkan Transactions</button>}
 {user?.role === "ADMIN" && <button type="button" className="secondary-button" onClick={() => navigateTo("adminCategories")}><Icon name="tag" /> Categories</button>}
+{user?.role === "ADMIN" && <button type="button" className="secondary-button" onClick={() => navigateTo("adminAds")}><Icon name="monitorPlay" /> Talla / Ads</button>}
 <button type="button" className="secondary-button" onClick={() => navigateTo("manualPaymentHistory")}>
   <Icon name="bank" /> Buƙatun transfer / access
 </button>
@@ -10665,6 +10672,9 @@ function BunnyMoviePlayer({
               locked={adBreaks.locked}
               onRetry={adBreaks.retryAd}
               language={language}
+              houseAd={adBreaks.houseAd}
+              onHouseAdDone={adBreaks.finishHouseAd}
+              apiUrl={API_URL}
             />
 
             <button

@@ -1,3 +1,4 @@
+import { AppUpdatePrompt } from "./AppUpdate";
 import { AdminNotifications, PushBanner, PushPreference, stopAndroidPush, useAndroidPush } from "./PushNotifications";
 import AdminTransactions from "./AdminTransactions";
 import { ManualPaymentButton, ManualPaymentAdmin, ManualPaymentHistory } from "./ManualPayments";
@@ -732,50 +733,51 @@ useEffect(() => {
 
     applyHistoryState(state, film);
   }
+const backStateRef = useRef({});
+backStateRef.current = { page, language, user, publicPage };
 useEffect(() => {
-  let backListener;
+  // Registered once: re-registering on every page change left stale listeners
+  // behind (addListener is async), so an old "home" listener asked to exit.
   let lastBackPress = 0;
+  let removed = false;
+  let handle;
 
-  const setupBackButton = async () => {
-    backListener = await CapacitorApp.addListener(
-      "backButton",
-      () => {
-        if (page !== "home") {
-          if (window.history.state?.nigfilm) {
-            window.history.back();
-          } else {
-            navigateTo("home", null, {
-              replace: true,
-            });
-          }
+  CapacitorApp.addListener("backButton", () => {
+    const { page: currentPage, language: lang, user: currentUser, publicPage: currentPublic } = backStateRef.current;
 
-          return;
-        }
+    if (!currentUser && currentPublic && currentPublic !== "landing") {
+      setAuthError("");
+      setPublicPage("landing");
+      return;
+    }
 
-        const now = Date.now();
-
-        if (now - lastBackPress < 2000) {
-          CapacitorApp.exitApp();
-          return;
-        }
-
-        lastBackPress = now;
-
-        alert(
-          language === "HAUSA"
-            ? "Sake danna Back domin fita."
-            : "Press Back again to exit."
-        );
+    if (currentPage && currentPage !== "home") {
+      if (window.history.state?.nigfilm) {
+        window.history.back();
+      } else {
+        setSelectedFilm(null);
+        setPage("home");
+        window.history.replaceState({ nigfilm: true, page: "home", filmId: null }, "", window.location.href);
       }
-    );
-  };
+      return;
+    }
 
-  setupBackButton();
+    const now = Date.now();
+    if (now - lastBackPress < 2000) {
+      CapacitorApp.exitApp();
+      return;
+    }
+    lastBackPress = now;
+    showExitHint(lang === "HAUSA" ? "Sake danna Back domin fita." : "Press Back again to exit.");
+  }).then((h) => {
+    if (removed) h.remove(); else handle = h;
+  }).catch(() => {});
 
   return () => {
-    backListener?.remove();
+    removed = true;
+    handle?.remove();
   };
-}, [page, language]);
+}, []);
 useEffect(() => {
   let urlListener;
 
@@ -4611,6 +4613,11 @@ function requireAuth(mode = "login") {
   // ===================================================
 
   if ((!user || (browserBuy && !getSessionToken())) && publicPage === "auth") {
+    const leaveAuth = (then) => () => {
+      setAuthError("");
+      setPublicPage("landing");
+      then?.();
+    };
     return (
       <div className="auth-page">
         <div className="auth-card">
@@ -5059,6 +5066,14 @@ function requireAuth(mode = "login") {
             </form>
           )}
         </div>
+        <BottomNav
+          page="profile"
+          goHome={leaveAuth(() => { setPage("home"); window.history.replaceState({ nigfilm: true, page: "home", filmId: null }, "", window.location.href); })}
+          goSearch={leaveAuth(goSearch)}
+          goAllMovies={leaveAuth(goAllMovies)}
+          loadMyMovies={() => {}}
+          openProfile={() => {}}
+        />
       </div>
     );
   }
@@ -5124,7 +5139,7 @@ function requireAuth(mode = "login") {
       </div>
     </header>
   );
-  const header = <>{appHeader}<PushBanner push={push} language={language} /></>;
+  const header = <>{appHeader}<PushBanner push={push} language={language} /><AppUpdatePrompt apiUrl={API_URL} language={language} /></>;
 
 
   // ===================================================
@@ -10922,6 +10937,21 @@ function ContinueWatchingRow({
 // =====================================================
 // BOTTOM NAV
 // =====================================================
+
+function showExitHint(text) {
+  let el = document.getElementById("nf-exit-hint");
+  if (!el) {
+    el = document.createElement("div");
+    el.id = "nf-exit-hint";
+    el.setAttribute("role", "status");
+    el.style.cssText = "position:fixed;left:50%;bottom:96px;transform:translateX(-50%);background:rgba(20,20,20,.94);color:#fff;padding:10px 16px;border-radius:999px;font-size:14px;z-index:100001;pointer-events:none;transition:opacity .2s";
+    document.body.appendChild(el);
+  }
+  el.textContent = text;
+  el.style.opacity = "1";
+  clearTimeout(showExitHint.timer);
+  showExitHint.timer = setTimeout(() => { el.style.opacity = "0"; }, 1800);
+}
 
 function BottomNav({
   page,

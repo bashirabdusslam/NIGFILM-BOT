@@ -1,4 +1,6 @@
 import { AppUpdatePrompt } from "./AppUpdate";
+import { AdBreakOverlay, useInterstitialBreaks } from "./InterstitialBreaks";
+import { isAdMobSupported } from "./admob";
 import { AdminNotifications, PushBanner, PushPreference, stopAndroidPush, useAndroidPush } from "./PushNotifications";
 import AdminTransactions from "./AdminTransactions";
 import { ManualPaymentButton, ManualPaymentAdmin, ManualPaymentHistory } from "./ManualPayments";
@@ -5184,6 +5186,19 @@ function requireAuth(mode = "login") {
         ? bunnyPlayerUrl(movie)
         : "";
 
+    // AdMob interstitials: Android app + free viewer only.
+    // Bought this film -> no ads. Active Premium -> no ads.
+    // premiumStatus === null means "not known yet" -> no ads (never risk
+    // showing ads to a paying Premium user).
+    const showInterstitialAds =
+      isAdMobSupported() &&
+      canWatchMovie &&
+      !purchased &&
+      !myMoviesLoading &&
+      premiumStatus !== null &&
+      !premiumLoading &&
+      !hasPremium;
+
     const relatedMovies =
       films
         .filter((film) => {
@@ -5511,6 +5526,7 @@ function requireAuth(mode = "login") {
                   userId={user?.id}
                   language={language}
                   onProgressChange={handleWatchProgressChange}
+                  adsEnabled={showInterstitialAds}
                 />
               )}
 
@@ -10057,12 +10073,28 @@ function BunnyMoviePlayer({
   userId,
   language,
   onProgressChange,
+  adsEnabled = false,
 }) {
   const iframeRef =
     useRef(null);
 
   const playerRef =
     useRef(null);
+
+  // AdMob interstitials (Android app, free users only).
+  const adBreaks =
+    useInterstitialBreaks({
+      enabled: adsEnabled,
+      playerRef,
+      apiUrl: API_URL,
+      filmId,
+    });
+
+  const adBreaksRef =
+    useRef(adBreaks);
+
+  adBreaksRef.current =
+    adBreaks;
 
   const lastSavedSecondRef =
     useRef(-1);
@@ -10337,6 +10369,17 @@ function BunnyMoviePlayer({
         seconds,
         duration
       );
+
+      adBreaksRef.current?.handleTimeUpdate(
+        seconds,
+        duration
+      );
+    };
+
+    const handlePlay = () => {
+      if (!disposed) {
+        adBreaksRef.current?.handlePlay();
+      }
     };
 
     const handleEnded = () => {
@@ -10376,6 +10419,11 @@ function BunnyMoviePlayer({
     );
 
     player.on(
+      "play",
+      handlePlay
+    );
+
+    player.on(
       "error",
       handlePlayerError
     );
@@ -10397,6 +10445,11 @@ function BunnyMoviePlayer({
         player.off(
           "ended",
           handleEnded
+        );
+
+        player.off(
+          "play",
+          handlePlay
         );
 
         player.off(
@@ -10519,6 +10572,12 @@ function BunnyMoviePlayer({
               loading="lazy"
               allow="accelerometer; gyroscope; autoplay; encrypted-media; picture-in-picture"
               allowFullScreen
+            />
+
+            <AdBreakOverlay
+              countdown={adBreaks.countdown}
+              adActive={adBreaks.adActive}
+              language={language}
             />
 
             <button

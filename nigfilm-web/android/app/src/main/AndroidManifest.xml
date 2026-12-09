@@ -9,6 +9,11 @@
         android:supportsRtl="true"
         android:theme="@style/AppTheme">
 
+        <!-- AdMob App ID (NIGFILM) -->
+        <meta-data
+            android:name="com.google.android.gms.ads.APPLICATION_ID"
+            android:value="ca-app-pub-6276232407999950~2338968239" />
+
         <meta-data
             android:name="firebase_messaging_auto_init_enabled"
             android:value="false" />

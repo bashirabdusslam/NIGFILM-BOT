@@ -154,7 +154,7 @@ registerBunnyFilmHandler();
 // GET ALL FILMS
 // ======================================================
 
-// Android in-app update notice. Set ANDROID_LATEST_VERSION_CODE after each Play release;
+// Android in-app update notice + app ad settings. Set ANDROID_LATEST_VERSION_CODE after each Play release;
 // ANDROID_MIN_VERSION_CODE forces the update for builds older than it.
 app.get("/api/app-version", (req, res) => {
   const num = (v) => { const n = Number(String(v || "").trim()); return Number.isSafeInteger(n) && n > 0 ? n : 0; };
@@ -165,6 +165,13 @@ app.get("/api/app-version", (req, res) => {
       latestVersionCode: num(process.env.ANDROID_LATEST_VERSION_CODE),
       minVersionCode: num(process.env.ANDROID_MIN_VERSION_CODE),
       storeUrl: process.env.ANDROID_UPDATE_URL?.trim() || "https://play.google.com/store/apps/details?id=com.nigfilm.app",
+    },
+    // AdMob interstitials in the Android app (free users only).
+    // ADMOB_INTERSTITIAL_INTERVAL_MINUTES: minutes of playback between ads (default 5, 2-60).
+    // ADMOB_INTERSTITIAL_ENABLED=false turns the ads off without a new app release.
+    ads: {
+      interstitialEnabled: String(process.env.ADMOB_INTERSTITIAL_ENABLED || "").trim().toLowerCase() !== "false",
+      interstitialIntervalMinutes: Math.min(60, Math.max(2, Number(process.env.ADMOB_INTERSTITIAL_INTERVAL_MINUTES) || 5)),
     },
   });
 });

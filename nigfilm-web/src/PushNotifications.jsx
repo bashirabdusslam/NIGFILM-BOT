@@ -240,12 +240,23 @@ export function AdminNotifications({apiUrl,token,adminUserId}) {
     setPreview(url);
     return () => URL.revokeObjectURL(url);
   },[file]);
-  function chooseImage(event) {
+  async function chooseImage(event) {
     const picked = event.target.files?.[0];
     if (picked && (!/^image\//.test(picked.type) || picked.size > 15*1024*1024)) {
       setError("Zaɓi hoto (JPG ko PNG) da bai wuce 15 MB ba.");event.target.value = "";setFile(null);return;
     }
-    setError("");setFile(picked || null);
+    if (!picked) {setFile(null);return;}
+    // Android Chrome can revoke access to the picked file later
+    // ("The requested file could not be read"), so copy it into memory now.
+    try {
+      const bytes = await picked.arrayBuffer();
+      uploaded.current = null;
+      setError("");
+      setFile(new File([bytes], picked.name || "image.jpg", {type: picked.type || "image/jpeg"}));
+    } catch {
+      setError("An kasa karanta hoton. Zaɓi hoton daga Gallery/Files ka sake gwadawa.");
+      event.target.value = "";setFile(null);
+    }
   }
   function clearImage() {
     setFile(null);uploaded.current=null;

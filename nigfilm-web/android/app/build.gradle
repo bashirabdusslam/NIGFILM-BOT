@@ -30,6 +30,11 @@ android {
     }
 }
     buildTypes {
+        debug {
+            // Test copy installs next to the Play Store app (different package).
+            applicationIdSuffix ".debug"
+            versionNameSuffix "-debug"
+        }
         release {
             // Sign with the owner's keystore when android/key.properties exists
             // (key.properties and *.jks are git-ignored, never committed).

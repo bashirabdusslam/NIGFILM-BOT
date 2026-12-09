@@ -1,0 +1,38 @@
+name: Android debug APK (test ads)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [admob-interstitial]
+    paths: ['nigfilm-web/**', '.github/workflows/android-debug.yml']
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: nigfilm-web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: nigfilm-web/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - run: npm ci
+      - name: Build web (Google TEST ads only)
+        run: npm run build
+        env:
+          VITE_ADMOB_TEST_ADS: "true"
+      - run: npx cap sync android
+      - name: Gradle assembleDebug
+        working-directory: nigfilm-web/android
+        run: chmod +x gradlew && ./gradlew assembleDebug --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nigfilm-debug-apk
+          path: nigfilm-web/android/app/build/outputs/apk/debug/*.apk

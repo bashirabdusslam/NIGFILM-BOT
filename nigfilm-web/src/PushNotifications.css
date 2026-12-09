@@ -12,3 +12,12 @@
 .nf-push-history article{padding:10px 0;border-bottom:1px solid #7776}
 .nf-push-history article small{display:block}
 .nf-push-banner .nf-push-open-film{display:block;margin-top:8px;font-size:14px;font-weight:700;color:#f6d878;text-decoration:underline;padding:0}
+
+/* Admin push panel: always readable on its dark card, in light or dark theme */
+.nf-push-admin{color:#f4f4f4}
+.nf-push-admin :is(h2,h3,strong,label){color:#fff}
+.nf-push-admin small{color:#c9c9c9}
+.nf-push-admin .nf-push-form :is(select,input,textarea){background:#1d1d1d;color:#fff;border-color:#5a5a5a}
+.nf-push-admin .nf-push-form select option{background:#1d1d1d;color:#fff}
+.nf-push-admin .nf-push-form input[type=file]{color:#fff}
+.nf-push-admin .nf-push-form :is(input,textarea)::placeholder{color:#9a9a9a}

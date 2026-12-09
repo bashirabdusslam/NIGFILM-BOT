@@ -261,7 +261,7 @@ export function AdminNotifications({apiUrl,token,adminUserId}) {
     finally {inFlight.current=false;setBusy(false);}
   }
   const labels = {QUEUED:"Yana jira",SENDING:"Ana aikawa",FINISHED:"An gama ƙoƙarin aikawa",FAILED:"An kasa ci gaba"};
-  return <section className="nf-card">
+  return <section className="nf-card nf-push-admin">
     <h2>Notifications</h2>
     <p>Tura sanarwa zuwa Android ko da app baya buɗe. Ka fara da gwaji a wayarka.</p>
     {data && !data.configured && <p role="status">Ba a saita Firebase a backend ba tukuna.{data.configProblem ? ` (${data.configProblem})` : ""}</p>}

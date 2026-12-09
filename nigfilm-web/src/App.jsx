@@ -1,6 +1,6 @@
 import { AppUpdatePrompt } from "./AppUpdate";
 import { AdBreakOverlay, useInterstitialBreaks } from "./InterstitialBreaks";
-import { isAdMobSupported } from "./admob";
+import { isAdMobSupported, loadAdConfig } from "./admob";
 import { AdminNotifications, PushBanner, PushPreference, stopAndroidPush, useAndroidPush } from "./PushNotifications";
 import AdminTransactions from "./AdminTransactions";
 import { ManualPaymentButton, ManualPaymentAdmin, ManualPaymentHistory } from "./ManualPayments";
@@ -948,6 +948,29 @@ useEffect(() => {
     watchOptionsOpen,
     setWatchOptionsOpen,
   ] = useState(false);
+
+  // Website: "Watch Free with Ads" uses My Ads (house ads) when the admin
+  // has at least one active; otherwise the web keeps "Watch 5 Ads".
+  const [webHouseAdsOn, setWebHouseAdsOn] = useState(false);
+
+  useEffect(() => {
+    if (isAdMobSupported()) return undefined;
+    let cancelled = false;
+    const check = () =>
+      loadAdConfig(API_URL).then((config) => {
+        if (!cancelled) {
+          setWebHouseAdsOn(
+            Array.isArray(config?.houseAds) && config.houseAds.length > 0
+          );
+        }
+      });
+    check();
+    const timer = setInterval(check, 5 * 60 * 1000);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, []);
 
   // Android app: films the viewer chose to watch free with AdMob ads
   // (from "Watch Options" -> "Watch free with ads").
@@ -5197,7 +5220,7 @@ function requireAuth(mode = "login") {
     // Only once we know the viewer did not buy and has no Premium, so a
     // free viewer can never slip in without ads while status is loading.
     const appAdsMode =
-      isAdMobSupported() || debugFreeWatch;
+      isAdMobSupported() || debugFreeWatch || webHouseAdsOn;
 
     // Free-with-ads starts only after the viewer picks it in Watch Options.
     const freeWithAds =
@@ -5239,8 +5262,9 @@ function requireAuth(mode = "login") {
     // premiumStatus === null means "not known yet" -> no ads (never risk
     // showing ads to a paying Premium user).
     const showInterstitialAds =
-      isAdMobSupported() &&
-      canWatchMovie &&
+      (isAdMobSupported()
+        ? canWatchMovie
+        : webHouseAdsOn && freeWithAds) &&
       !purchased &&
       !myMoviesLoading &&
       premiumStatus !== null &&

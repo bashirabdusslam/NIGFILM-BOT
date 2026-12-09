@@ -93,7 +93,8 @@ export function useInterstitialBreaks({
   const countdownTimerRef = useRef(null);
   const lockResumeAtRef = useRef(0);
 
-  enabledRef.current = Boolean(enabled) && isAdMobSupported();
+  // Android app: AdMob + My Ads. Website: My Ads only.
+  enabledRef.current = Boolean(enabled);
 
   // Handlers are created once; they only use refs and state setters.
   const [api] = useState(() => {
@@ -101,8 +102,11 @@ export function useInterstitialBreaks({
       enabledRef.current && serverEnabledRef.current;
 
     function applyConfig(config) {
-      serverEnabledRef.current = Boolean(config.enabled);
-      admobEnabledRef.current = config.admobEnabled !== false;
+      const native = isAdMobSupported();
+      const houseCount = Array.isArray(config.houseAds) ? config.houseAds.length : 0;
+      // Website has no AdMob: only My Ads can run there.
+      serverEnabledRef.current = native ? Boolean(config.enabled) : houseCount > 0;
+      admobEnabledRef.current = native && config.admobEnabled !== false;
       sourceModeRef.current = config.sourceMode || "admob";
       houseAdsRef.current = Array.isArray(config.houseAds) ? config.houseAds : [];
       intervalSecondsRef.current = Math.max(
@@ -441,7 +445,7 @@ export function useInterstitialBreaks({
 
   // Load interval / kill switch from the server and preload the first ad.
   useEffect(() => {
-    if (!enabled || !isAdMobSupported()) {
+    if (!enabled) {
       api.cancelCountdown();
       api.unlock();
       return undefined;
@@ -456,6 +460,7 @@ export function useInterstitialBreaks({
 
       // Get an AdMob ad ready when AdMob may be used.
       if (
+        isAdMobSupported() &&
         config.admobEnabled !== false &&
         (config.sourceMode !== "house" || !config.houseAds?.length)
       ) {

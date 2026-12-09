@@ -93,7 +93,7 @@ function AdSettings({ apiUrl, token }) {
 
   return (
     <section className="admin-category-row">
-      <h2 style={{ margin: 0 }}>Saitin talla (Android app)</h2>
+      <h2 style={{ margin: 0, color: "var(--gold, #d4af37)" }}>Saitin talla (Android app)</h2>
       {!data && !error && <p role="status">Ana loda saiti…</p>}
       {s && (
         <p className="admin-category-help" style={{ margin: 0 }}>
@@ -321,7 +321,7 @@ export default function AdminAds({ apiUrl, token, onBack }) {
 
       <AdSettings apiUrl={apiUrl} token={token} />
 
-      <h2 style={{ marginTop: 24 }}>My Ads (tallanku na kanku)</h2>
+      <h2 style={{ marginTop: 24, color: "var(--gold, #d4af37)" }}>My Ads (tallanku na kanku)</h2>
       <p className="admin-category-help">
         VIDEO: link na Bunny Stream, YouTube ko .mp4 — mai kallo zai jira sakan kafin "Ci gaba da kallo".
         ACTION: maɓalli (Subscribe / Follow) da ke buɗe link a waje; "Ci gaba" yana bayyana bayan ya danna.

@@ -3209,10 +3209,17 @@ if (!purchase && !activePremium) {
       // and open the signed URL itself.
       if (req.query.format === "json") {
         res.set("Cache-Control", "private, no-store");
+        // downloadUrl streams the same MP4 through this server with
+        // "Content-Disposition: attachment", so the browser saves the
+        // file instead of opening a video player.
+        const fileTicket = makeWebDownloadTicket(tokenKey, webUserId, film.id, preferred);
         return res.json({
           success: true,
           url: bunnyDownloadUrl,
-          filename: `${safeName}-${preferred}.mp4`,
+          downloadUrl:
+            `${publicApiBase(req)}/api/web/movies/${film.id}/file` +
+            `?t=${encodeURIComponent(fileTicket)}`,
+          filename: `${safeName}.mp4`,
           resolution: preferred,
         });
       }
@@ -3235,6 +3242,160 @@ if (!purchase && !activePremium) {
     }
   }
 );
+// ======================================================
+// WEB - FORCED FILE DOWNLOAD (Content-Disposition: attachment)
+// ======================================================
+// Bunny's CDN serves MP4s inline, so a browser plays them instead of
+// saving them. This route streams the signed Bunny MP4 through the API
+// with an attachment header. The ticket is issued by the JSON download
+// route above only after the purchase/Premium check, is bound to the
+// user, film and quality, and expires after 6 hours. Range requests are
+// passed through, so Chrome can pause/resume and nothing is buffered.
+
+const WEB_DOWNLOAD_TTL_MS = 6 * 60 * 60 * 1000;
+const WEB_DOWNLOAD_RESOLUTIONS = new Set(["1080p", "720p", "480p", "360p", "240p"]);
+
+function webDownloadSignature(secret, userId, filmId, resolution, expires) {
+  return crypto
+    .createHmac("sha256", String(secret))
+    .update(`web-file:${userId}:${filmId}:${resolution}:${expires}`)
+    .digest("base64url");
+}
+
+function makeWebDownloadTicket(secret, userId, filmId, resolution, now = Date.now()) {
+  const expires = now + WEB_DOWNLOAD_TTL_MS;
+  return [userId, resolution, expires, webDownloadSignature(secret, userId, filmId, resolution, expires)].join(".");
+}
+
+function readWebDownloadTicket(secret, value, filmId, now = Date.now()) {
+  const parts = String(value || "").split(".");
+  if (!secret || parts.length !== 4) return null;
+  const [userIdText, resolution, expiresText, mac] = parts;
+  const userId = Number(userIdText);
+  const expires = Number(expiresText);
+  if (!Number.isSafeInteger(userId) || userId <= 0) return null;
+  if (!WEB_DOWNLOAD_RESOLUTIONS.has(resolution)) return null;
+  if (!Number.isSafeInteger(expires) || expires <= now) return null;
+  const expected = Buffer.from(webDownloadSignature(secret, userId, filmId, resolution, expires));
+  const supplied = Buffer.from(String(mac));
+  if (expected.length !== supplied.length || !crypto.timingSafeEqual(expected, supplied)) return null;
+  return { userId, resolution };
+}
+
+function publicApiBase(req) {
+  if (process.env.PUBLIC_API_URL) return process.env.PUBLIC_API_URL.replace(/\/+$/, "");
+  const proto = String(req.headers["x-forwarded-proto"] || req.protocol || "https").split(",")[0].trim();
+  return `${proto}://${req.get("host")}`;
+}
+
+function attachmentHeader(title, filmId) {
+  const base = String(title || `NIGFILM ${filmId}`)
+    .replace(/[\u0000-\u001f\u007f"\\/:*?<>|]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 100) || `NIGFILM ${filmId}`;
+  const ascii = base.normalize("NFKD").replace(/[^\x20-\x7e]/g, "").trim() || `NIGFILM ${filmId}`;
+  return `attachment; filename="${ascii}.mp4"; filename*=UTF-8''${encodeURIComponent(`${base}.mp4`)}`;
+}
+
+app.get("/api/web/movies/:filmId/file", async (req, res) => {
+  res.set("Cache-Control", "private, no-store");
+  const filmId = Number(req.params.filmId);
+  const tokenKey = process.env.BUNNY_STREAM_TOKEN_KEY;
+  const cdnHostname = process.env.BUNNY_STREAM_CDN_HOSTNAME;
+
+  if (!Number.isSafeInteger(filmId) || filmId <= 0) {
+    return res.status(400).send("Film ID bai dace ba.");
+  }
+  if (!tokenKey || !cdnHostname) {
+    return res.status(503).send("Bunny download config bai cika ba.");
+  }
+
+  const ticket = readWebDownloadTicket(tokenKey, req.query.t, filmId);
+  if (!ticket) {
+    return res.status(403).send("Download link ya kare. Koma app ka sake danna Download.");
+  }
+
+  const controller = new AbortController();
+  res.on("close", () => controller.abort());
+
+  try {
+    const film = await prisma.film.findUnique({
+      where: { id: filmId },
+      select: { id: true, title: true, bunnyVideoId: true },
+    });
+    if (!film?.bunnyVideoId) {
+      return res.status(404).send("Ba a samu wannan film ba.");
+    }
+
+    const hostname = cdnHostname.replace(/^https?:\/\//, "").replace(/\/+$/, "");
+    const bunnyPath = `/${film.bunnyVideoId}/play_${ticket.resolution}.mp4`;
+    const expires = Math.floor(Date.now() / 1000) + 3 * 60 * 60;
+    const token = crypto
+      .createHash("sha256")
+      .update(tokenKey + bunnyPath + expires)
+      .digest("base64url");
+    const bunnyUrl = `https://${hostname}${bunnyPath}?token=${encodeURIComponent(token)}&expires=${expires}`;
+
+    const headers = { "Accept-Encoding": "identity" };
+    if (req.headers.range) headers.Range = String(req.headers.range);
+    if (req.headers["if-range"]) headers["If-Range"] = String(req.headers["if-range"]);
+
+    const upstream = await globalThis.fetch(bunnyUrl, {
+      method: req.method === "HEAD" ? "HEAD" : "GET",
+      headers,
+      signal: controller.signal,
+    });
+
+    if (![200, 206].includes(upstream.status)) {
+      await upstream.body?.cancel().catch(() => {});
+      console.error("WEB FILE DOWNLOAD BUNNY STATUS:", upstream.status, { filmId });
+      if (upstream.status === 416) {
+        const contentRange = upstream.headers.get("content-range");
+        if (contentRange) res.set("Content-Range", contentRange);
+        return res.status(416).end();
+      }
+      return res.status(502).send("An kasa samun film daga Bunny. A sake gwadawa.");
+    }
+
+    res.status(upstream.status);
+    res.set({
+      "Content-Type": "video/mp4",
+      "Content-Disposition": attachmentHeader(film.title, film.id),
+      "Accept-Ranges": "bytes",
+      "X-Content-Type-Options": "nosniff",
+    });
+    for (const name of ["content-length", "content-range", "last-modified", "etag"]) {
+      const value = upstream.headers.get(name);
+      if (value) res.set(name, value);
+    }
+
+    if (req.method === "HEAD" || !upstream.body) {
+      return res.end();
+    }
+
+    console.log("⬇️ WEB FILE DOWNLOAD:", {
+      webUserId: ticket.userId,
+      filmId,
+      resolution: ticket.resolution,
+      range: req.headers.range || null,
+    });
+
+    const { pipeline } = await import("node:stream/promises");
+    await pipeline(Readable.fromWeb(upstream.body), res);
+  } catch (error) {
+    if (controller.signal.aborted || error?.code === "ERR_STREAM_PREMATURE_CLOSE") {
+      return undefined; // the user cancelled or lost connection
+    }
+    console.error("WEB FILE DOWNLOAD ERROR:", error?.code || error?.name || error);
+    if (!res.headersSent) {
+      return res.status(500).send("An samu matsala wajen download film.");
+    }
+    res.destroy(error);
+  }
+  return undefined;
+});
+
 // ======================================================
 // ADMIN - GET ALL FILMS FOR MANAGEMENT
 // ======================================================

@@ -153,7 +153,7 @@ export default function AdminCategories({ apiUrl, token, onBack, onChange }) {
 
   return (
     <main className="transactions-page admin-categories">
-      <button type="button" onClick={onBack}>← Komawa profile</button>
+      <button type="button" onClick={onBack}><Icon name="arrowLeft" /> Komawa profile</button>
       <h1><Icon name="tag" /> Categories</h1>
       <p className="admin-category-help">
         Waɗannan su ne categories da kowa ke gani a shafin farko. Film yana shiga category idan category ɗin

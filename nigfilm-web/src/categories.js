@@ -12,14 +12,17 @@ export const DEFAULT_CATEGORIES = [
 
 export function normalizeCategories(list) {
   if (!Array.isArray(list)) return null;
+  // Older servers send plain names (["Hausa", ...]); newer ones send objects.
   const clean = list
+    .map((item) => (typeof item === "string" ? { name: item } : item))
     .filter((item) => item && typeof item.name === "string" && item.name.trim())
     .map((item) => ({
-      id: item.id ?? item.name,
+      id: item.id ?? item.name.trim(),
       name: item.name.trim(),
-      keywords: String(item.keywords || ""),
+      keywords: String(item.keywords ?? item.name.trim().toLowerCase()),
     }));
-  return clean;
+  // An empty list would hide every chip, so keep the defaults instead.
+  return clean.length ? clean : null;
 }
 
 // A film is in a category when its category text equals the category name
@@ -39,10 +42,12 @@ export function filmMatchesCategory(film, category) {
 // Picks an icon for a category name, so admin-created categories get a sensible icon.
 export function categoryIconName(name = "") {
   const value = String(name).toLowerCase();
-  if (value === "all") return "flame";
-  if (value.includes("series")) return "tv";
-  if (value.includes("hausa")) return "clapper";
-  if (value.includes("india") || value.includes("fassara")) return "languages";
+  if (value === "all") return "grid";
+  if (value.includes("series") || value.includes("season") || value.includes("episode")) return "tv";
+  if (value.includes("india") || value.includes("fassara") || value.includes("bollywood")) return "languages";
   if (value.includes("america") || value.includes("english") || value.includes("hollywood")) return "globe";
+  if (value.includes("drama") || value.includes("comedy") || value.includes("dariya")) return "drama";
+  if (value.includes("new") || value.includes("sabo") || value.includes("trending") || value.includes("hot")) return "flame";
+  if (value.includes("hausa") || value.includes("kannywood") || value.includes("mega")) return "clapper";
   return "film";
 }

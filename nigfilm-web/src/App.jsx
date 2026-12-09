@@ -286,6 +286,8 @@ const [adminNewStudioId, setAdminNewStudioId] =
 
 const [downloadingFilmId, setDownloadingFilmId] =
   useState(null);
+const [downloadNotice, setDownloadNotice] =
+  useState("");
 const [adminNewPrice, setAdminNewPrice] =
   useState("");
 
@@ -3376,24 +3378,11 @@ async function buyMovie(
     }
 
     setVideoError("");
+    setDownloadNotice("");
 
     const isNativeApp = Boolean(
       window.Capacitor?.isNativePlatform?.()
     );
-
-    // Open the tab during the tap so the browser does not block it
-    // as a pop-up; it receives the signed file URL once it is ready.
-    // (A hidden iframe, used before, never showed a download and
-    // silently swallowed server errors.)
-    let downloadTab = null;
-
-    if (!isNativeApp) {
-      try {
-        downloadTab = window.open("", "_blank");
-      } catch {
-        downloadTab = null;
-      }
-    }
 
     let downloadUrl =
       `${API_URL}/api/web/movies/` +
@@ -3419,19 +3408,39 @@ async function buyMovie(
       });
       const data = await readJson(response);
 
-      if (!response.ok || !data?.url) {
+      const fileUrl = data?.downloadUrl || data?.url;
+
+      if (!response.ok || !fileUrl) {
         throw new Error(data?.message || "An kasa shirya download.");
       }
 
-      if (downloadTab && !downloadTab.closed) {
-        downloadTab.location.href = data.url;
+      if (isNativeApp) {
+        // Android app: Capacitor hands URLs outside the app to the
+        // phone's browser (Chrome), which saves the file because the
+        // server sends "Content-Disposition: attachment".
+        window.location.href = fileUrl;
       } else {
-        // Android app: Capacitor hands non-app URLs to the phone's
-        // browser, which downloads/plays the MP4.
-        window.location.href = data.url;
+        // Web: the attachment header makes the browser save the file
+        // and stay on this page (Chrome shows it in Downloads; iPhone
+        // Safari asks "Download?" and saves it to Files).
+        const link = document.createElement("a");
+        link.href = fileUrl;
+        link.download = data?.filename || "";
+        link.rel = "noopener";
+        link.style.display = "none";
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
       }
+
+      setVideoError("");
+      setDownloadNotice(
+        language === "HAUSA"
+          ? "Download ya fara. Duba Downloads a wayarka."
+          : "Download started. Check your phone's Downloads."
+      );
+      window.setTimeout(() => setDownloadNotice(""), 10000);
     } catch (error) {
-      downloadTab?.close?.();
       setVideoError(
         error?.message === "Failed to fetch"
           ? "An kasa haɗuwa da server. Duba internet ka sake gwadawa."
@@ -4624,7 +4633,7 @@ function requireAuth(mode = "login") {
               );
             }}
           >
-            ← Back to Movies
+            <Icon name="arrowLeft" /> Back to Movies
           </button>
 
           <div className="auth-logo">
@@ -4850,7 +4859,7 @@ function requireAuth(mode = "login") {
           setForgotSuccess("");
         }}
       >
-        ← Back to Login
+        <Icon name="arrowLeft" /> Back to Login
       </button>
     </p>
   </form>
@@ -5098,7 +5107,7 @@ function requireAuth(mode = "login") {
             )
           }
         >
-          {theme === "BLACK_GOLD" ? "☾" : "☀"}
+          {theme === "BLACK_GOLD" ? <Icon name="moon" /> : <Icon name="sun" />}
         </button>
 
         <button
@@ -5251,7 +5260,7 @@ function requireAuth(mode = "login") {
                 backdropFilter: "blur(10px)",
               }}
             >
-              ←
+              <Icon name="arrowLeft" />
             </button>
 
             <div
@@ -5408,7 +5417,7 @@ function requireAuth(mode = "login") {
                     cursor: "pointer",
                   }}
                 >
-                  ▶{" "}
+                  <Icon name="play" />{" "}
                   {canWatchMovie
                     ? language === "HAUSA"
                       ? "Kalli Yanzu"
@@ -5492,7 +5501,7 @@ function requireAuth(mode = "login") {
 
               {canWatchMovie && !playerUrl && (
                 <div className="movie-security-note">
-                  ⏳ Video ɗin wannan film bai shirya a Bunny Stream ba tukuna.
+                  <Icon name="clock" /> Video ɗin wannan film bai shirya a Bunny Stream ba tukuna.
                 </div>
               )}
             </div>
@@ -5506,6 +5515,12 @@ function requireAuth(mode = "login") {
             {adUnlockSuccess && (
               <div className="admin-upload-success">
                 {adUnlockSuccess}
+              </div>
+            )}
+
+            {downloadNotice && !videoError && (
+              <div className="download-notice" role="status">
+                <Icon name="download" /> {downloadNotice}
               </div>
             )}
 
@@ -5649,7 +5664,7 @@ function requireAuth(mode = "login") {
 
               <div className="watch-options-header">
                 <div className="watch-options-brand-icon">
-                  ▶
+                  <Icon name="play" />
                 </div>
 
                 <div>
@@ -5694,7 +5709,7 @@ function requireAuth(mode = "login") {
                           }, 80);
                         }}
                       >
-                        <span className="watch-option-icon">▶</span>
+                        <span className="watch-option-icon"><Icon name="play" /></span>
                         <span className="watch-option-copy">
                           <strong>Watch Movie</strong>
                           <small>
@@ -6207,7 +6222,7 @@ if (
                   goHome
                 }
               >
-                ← Home
+                <Icon name="arrowLeft" /> Home
               </button>
             </div>
           </div>
@@ -8945,7 +8960,7 @@ function DashboardMovieGrid({
                 </span>
 
                 <span className="row-play">
-                  ▶
+                  <Icon name="play" />
                 </span>
               </button>
 
@@ -9136,15 +9151,10 @@ function MovieRow({
             className="row-card"
             key={film.id}
             style={{
+              // Width comes from the .movie-row grid columns; a fixed
+              // inline width here made cards overlap on phones.
               scrollSnapAlign:
                 "start",
-              flex:
-                "0 0 clamp(132px, 40vw, 180px)",
-              width:
-                "clamp(132px, 40vw, 180px)",
-              minWidth:
-                "clamp(132px, 40vw, 180px)",
-              maxWidth: "180px",
             }}
           >
             <button
@@ -9169,7 +9179,7 @@ function MovieRow({
               </span>
 
               <span className="row-play">
-                ▶
+                <Icon name="play" />
               </span>
             </button>
 
@@ -9726,7 +9736,7 @@ function startPreview(film) {
 
                     <div className="trailer-preview-overlay">
                       <span className="trailer-preview-play">
-                        ▶
+                        <Icon name="play" />
                       </span>
 
                       <span className="trailer-preview-text">
@@ -9852,7 +9862,7 @@ function MovieGrid({
                 )}
 
                 <div className="play-button">
-                  ▶
+                  <Icon name="play" />
                 </div>
               </div>
 
@@ -10830,7 +10840,7 @@ function ContinueWatchingRow({
                 />
 
                 <span className="row-play">
-                  ▶
+                  <Icon name="play" />
                 </span>
 
                 <div

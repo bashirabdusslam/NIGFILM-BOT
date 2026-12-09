@@ -3894,51 +3894,158 @@ img { max-width: 100%; }
   outline-offset: 2px;
 }
 
-/* ================= SVG ICONS (replace emoji icons) ================= */
+/* ================= ICONS (lucide-react) =================
+   One set, one stroke width (2), sized per place.
+   Icons next to text sit on the text's centre line. */
 .nf-icon {
   display: inline-block;
   flex-shrink: 0;
-  vertical-align: -0.14em;
+  width: 1.15em;
+  height: 1.15em;
+  vertical-align: middle;
+  position: relative;
+  top: -0.08em;
 }
 
+/* Solid play triangles (poster play buttons, "Kalli Yanzu"). */
+.nf-icon-play {
+  fill: currentColor;
+  margin-left: 0.08em; /* optical centring of the triangle */
+}
+
+/* Any button / pill whose first child is an icon: icon + label centred
+   on one line with even spacing. */
+button:has(> .nf-icon),
+a:has(> .nf-icon),
+.row-price:has(> .nf-icon),
+.premium-badge:has(> .nf-icon) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45em;
+}
+button:has(> .nf-icon) > .nf-icon,
+a:has(> .nf-icon) > .nf-icon,
+.row-price > .nf-icon {
+  top: 0;
+}
+h1 > .nf-icon, h2 > .nf-icon, h3 > .nf-icon {
+  width: 1em;
+  height: 1em;
+  margin-right: 0.35em;
+  color: var(--gold, #d4af37);
+}
+
+/* Header round buttons (theme, profile). */
+.mini-control > .nf-icon,
+.profile > .nf-icon {
+  width: 20px;
+  height: 20px;
+}
+
+/* Bottom navigation. */
+.bottom-nav button span {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+}
+.bottom-nav button span .nf-icon {
+  width: 22px;
+  height: 22px;
+  top: 0;
+}
+
+/* Category chips. */
+.categories button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+.categories button .nf-icon {
+  width: 16px;
+  height: 16px;
+  top: 0;
+}
+
+/* Watch / unlock option tiles. */
+.watch-option-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.watch-option-icon .nf-icon,
 .watch-option-card .watch-option-icon .nf-icon {
   width: 22px;
   height: 22px;
+  top: 0;
 }
-
 .watch-options-popover .watch-option-icon .nf-icon {
   width: 18px;
   height: 18px;
 }
-
+.watch-option-arrow {
+  display: flex;
+  align-items: center;
+}
 .watch-option-arrow .nf-icon {
   width: 20px;
   height: 20px;
+  top: 0;
 }
-
 .watch-option-card.transfer-option .watch-option-icon {
   background: rgba(212, 175, 55, 0.13);
   color: #d4af37;
 }
-
-.bottom-nav button span .nf-icon {
-  width: 20px;
-  height: 20px;
-  vertical-align: middle;
-}
-
-.categories button {
-  display: inline-flex;
+.watch-options-brand-icon {
+  display: flex;
   align-items: center;
-  gap: 6px;
+  justify-content: center;
 }
-
-.categories button .nf-icon {
-  width: 14px;
-  height: 14px;
-}
-
 .watch-options-brand-icon .nf-icon {
   width: 1.1em;
   height: 1.1em;
+  top: 0;
+}
+
+/* Poster play circles and badges. */
+.row-play .nf-icon,
+.play-button .nf-icon,
+.trailer-preview-play .nf-icon {
+  width: 46%;
+  height: 46%;
+  top: 0;
+}
+.row-price > .nf-icon {
+  width: 1.25em;
+  height: 1.25em;
+}
+.row-play { padding-left: 0; }
+
+/* Download started message (film details). */
+.download-notice {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin: 10px 0;
+  padding: 11px 14px;
+  border-radius: 14px;
+  border: 1px solid rgba(212, 175, 55, 0.45);
+  background: rgba(212, 175, 55, 0.1);
+  color: var(--text, #fff);
+  font-size: 14px;
+  font-weight: 700;
+  text-align: center;
+}
+.download-notice .nf-icon {
+  width: 18px;
+  height: 18px;
+  top: 0;
+  color: var(--gold, #d4af37);
+}
+
+/* Light theme: unlock sheet title was white on a light header. */
+:root[data-theme="WHITE_GOLD"] .watch-options-header h3 {
+  color: var(--text, #17140d);
 }

@@ -53,6 +53,19 @@ const config = () => {
   return {projectId, email: account.client_email, key: createPrivateKey(account.private_key)};
 };
 const configured = () => { try { config(); return true; } catch { return false; } };
+// Safe reason for the admin panel: never includes key material.
+const configProblem = () => {
+  const raw = String(process.env.FCM_SERVICE_ACCOUNT_JSON || "");
+  if (!raw.trim()) return "FCM_SERVICE_ACCOUNT_JSON is empty";
+  const account = parseServiceAccount(raw);
+  if (!Object.keys(account).length) return `FCM_SERVICE_ACCOUNT_JSON is not valid JSON (length ${raw.length}, starts with "${raw.trim().slice(0, 1)}")`;
+  const projectId = process.env.FCM_PROJECT_ID || account.project_id;
+  if (!/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/.test(projectId || "")) return "project id missing or invalid";
+  if (typeof account.client_email !== "string" || !account.client_email.includes("@")) return `client_email missing (keys: ${Object.keys(account).join(",")})`;
+  if (typeof account.private_key !== "string") return "private_key missing";
+  try { createPrivateKey(account.private_key); } catch (e) { return `private_key unreadable: ${e.code || e.message?.slice(0, 60)}`; }
+  return null;
+};
 function pushError(code) {
   return Object.assign(new Error(code), {code});
 }
@@ -288,7 +301,7 @@ export function registerPushNotifications({app,prisma,requireAdmin,requireWebUse
   app.get("/api/admin/push",requireAdmin,route(async (_req,res) => {
     res.set("Cache-Control","no-store");
     const campaigns = await prisma.pushCampaign.findMany({orderBy:{createdAt:"desc"},take:12,select:view});
-    res.json({success:true,configured:configured(),campaigns});
+    res.json({success:true,configured:configured(),configProblem:configProblem(),campaigns});
   }));
   app.post("/api/admin/push",requireAdmin,route(async (req,res) => {
     const data = parsePushCampaign(req.body);

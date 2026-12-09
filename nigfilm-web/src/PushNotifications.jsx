@@ -168,6 +168,7 @@ export function PushPreference({push,language}) {
     denied:ha ? "Ba da izinin NIGFILM a saitunan Notifications na wayarka." : "Allow notifications for NIGFILM in Android Settings.",
     error:ha ? "An kasa haɗa waya da sanarwa." : "Could not register for notifications.",
   };
+  if (push.state === "enabled" || push.state === "registering") return null;
   return <div className="nf-push-preference">
     <p role="status">{label[push.state]}</p>
     {["idle","error","denied"].includes(push.state) && <button type="button" className="secondary-button" onClick={push.enable} disabled={!push.ready}>

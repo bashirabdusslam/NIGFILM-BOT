@@ -34,11 +34,45 @@ function firstLaunchPermission() {
   return permissionCheck;
 }
 
+// Phone photos are often several MB; the server takes up to 900 KB.
+// Shrink to max 1280 px JPEG before upload so the request never gets cut.
+async function shrinkImage(file) {
+  // Always re-encode into memory: on Android Chrome, sending the picked File
+  // directly can fail with "Failed to fetch" (the request never leaves the phone).
+  const MAX_BYTES = 850 * 1024;
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise((resolve,reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error("Hoton bai buɗu ba. Zaɓi JPG ko PNG."));
+      el.src = url;
+    });
+    for (const [side,quality] of [[1280,0.82],[1024,0.75],[800,0.7],[640,0.6]]) {
+      const scale = Math.min(1, side / Math.max(img.width, img.height));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(img.width * scale));
+      canvas.height = Math.max(1, Math.round(img.height * scale));
+      canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
+      const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", quality));
+      if (blob && blob.size <= MAX_BYTES) return blob;
+    }
+    throw new Error("Hoton ya yi girma sosai. Zaɓi ƙaramin hoto.");
+  } catch (error) {
+    if (file.size > MAX_BYTES) throw error;
+    // Fallback: copy the original bytes into memory.
+    return new Blob([await file.arrayBuffer()], {type: file.type || "image/jpeg"});
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
 async function uploadImage(apiUrl,token,file) {
+  const image = await shrinkImage(file);
   const response = await fetch(`${apiUrl}/api/admin/push/images`,{
-    method:"POST",headers:{Authorization:`Bearer ${token}`,"Content-Type":file.type},body:file,
-    signal:AbortSignal.timeout(20000),
-  });
+    method:"POST",headers:{Authorization:`Bearer ${token}`,"Content-Type":image.type || "image/jpeg"},body:image,
+    signal:AbortSignal.timeout(30000),
+  }).catch(() => {throw new Error("An kasa ɗora hoton. Duba intanet ka sake gwadawa.");});
   const data = await response.json().catch(() => ({}));
   if (!response.ok || !data.success) throw new Error(data.message || "An kasa ɗora hoton.");
   return data.imageId;
@@ -208,8 +242,8 @@ export function AdminNotifications({apiUrl,token,adminUserId}) {
   },[file]);
   function chooseImage(event) {
     const picked = event.target.files?.[0];
-    if (picked && (!["image/jpeg","image/png"].includes(picked.type) || picked.size > 900*1024)) {
-      setError("Zaɓi JPG ko PNG da bai wuce 900 KB ba.");event.target.value = "";setFile(null);return;
+    if (picked && (!/^image\//.test(picked.type) || picked.size > 15*1024*1024)) {
+      setError("Zaɓi hoto (JPG ko PNG) da bai wuce 15 MB ba.");event.target.value = "";setFile(null);return;
     }
     setError("");setFile(picked || null);
   }
@@ -282,8 +316,8 @@ export function AdminNotifications({apiUrl,token,adminUserId}) {
       <label>Take<input required maxLength={80} value={title} disabled={busy} onChange={e=>setTitle(e.target.value)} /></label>
       <label>Saƙo<textarea required maxLength={300} rows={3} value={body} disabled={busy} onChange={e=>setBody(e.target.value)} /></label>
       <label>Hoto (idan ana so)
-        <input ref={fileInput} type="file" accept="image/jpeg,image/png" disabled={busy} onChange={chooseImage} />
-        <small>JPG ko PNG · iyaka 900 KB. A yi amfani da hoton da ya dace da jama’a.</small>
+        <input ref={fileInput} type="file" accept="image/*" disabled={busy} onChange={chooseImage} />
+        <small>JPG ko PNG · za a rage girman hoton kai tsaye. A yi amfani da hoton da ya dace da jama’a.</small>
       </label>
       {preview && <div className="nf-push-image-preview"><img src={preview} alt="Hoton sanarwar" />
         <button type="button" className="nf-link" disabled={busy} onClick={clearImage}>Cire hoto</button></div>}

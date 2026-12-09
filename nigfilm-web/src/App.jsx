@@ -5211,6 +5211,14 @@ function requireAuth(mode = "login") {
       (!selectedFilm.hiddenFromCatalog &&
         (hasPremium || hasAdUnlock || freeWithAds));
 
+    // Watching free with ads only: keep "Watch Options" open so the
+    // viewer can still buy or get Premium any time to stop the ads.
+    const adsOnlyAccess =
+      freeWithAds &&
+      !purchased &&
+      !hasPremium &&
+      !hasAdUnlock;
+
     const purchasedFilm =
       findPurchasedMovie(
         selectedFilm.id
@@ -5463,7 +5471,7 @@ function requireAuth(mode = "login") {
     if (!requireAuth("login")) return;
   }
 
-  if (canWatchMovie) {
+  if (canWatchMovie && !adsOnlyAccess) {
                       document
                         .getElementById("nigfilm-player-section")
                         ?.scrollIntoView({
@@ -5487,10 +5495,14 @@ function requireAuth(mode = "login") {
                   }}
                 >
                   <Icon name="play" />{" "}
-                  {canWatchMovie
+                  {canWatchMovie && !adsOnlyAccess
                     ? language === "HAUSA"
                       ? "Kalli Yanzu"
                       : "Watch Now"
+                    : adsOnlyAccess
+                      ? language === "HAUSA"
+                        ? "Cire Talla / Saya"
+                        : "Remove Ads / Buy"
                     : language === "HAUSA"
                       ? "Zaɓin Kallo"
                       : "Watch Options"}
@@ -5764,7 +5776,7 @@ function requireAuth(mode = "login") {
               </div>
 
               <div className="watch-options-list">
-                {canWatchMovie ? (
+                {canWatchMovie && !adsOnlyAccess ? (
                   <>
                     {playerUrl && (
                       <button

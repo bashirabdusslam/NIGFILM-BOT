@@ -15,8 +15,36 @@ export function imageMime(bytes) {
 const TIMEOUT = 8000;
 const LEASE_MS = 120_000;
 const b64 = value => Buffer.from(JSON.stringify(value)).toString("base64url");
+// Accepts the service-account JSON as pasted in a hosting dashboard: plain,
+// wrapped in quotes, base64, or with real line breaks inside private_key.
+function parseServiceAccount(raw) {
+  let text = String(raw || "").trim().replace(/^\uFEFF/, "");
+  if (!text) return {};
+  if ((text.startsWith("'") && text.endsWith("'")) || (text.startsWith('"') && text.endsWith('"') && !text.startsWith('"{'))) {
+    text = text.slice(1, -1).trim();
+  }
+  const attempts = [text];
+  if (!text.startsWith("{")) {
+    try { attempts.push(Buffer.from(text, "base64").toString("utf8").trim()); } catch {}
+  }
+  for (const candidate of attempts) {
+    for (const value of [candidate, candidate.replace(/("private_key"\s*:\s*")([\s\S]*?)(")/, (_m, a, key, b) => a + key.replace(/\r?\n/g, "\\n") + b)]) {
+      try {
+        let parsed = JSON.parse(value);
+        if (typeof parsed === "string") parsed = JSON.parse(parsed);
+        if (parsed && typeof parsed === "object") {
+          if (typeof parsed.private_key === "string") {
+            parsed.private_key = parsed.private_key.replace(/\\n/g, "\n");
+          }
+          return parsed;
+        }
+      } catch {}
+    }
+  }
+  return {};
+}
 const config = () => {
-  const account = JSON.parse(process.env.FCM_SERVICE_ACCOUNT_JSON || "{}");
+  const account = parseServiceAccount(process.env.FCM_SERVICE_ACCOUNT_JSON);
   const projectId = process.env.FCM_PROJECT_ID || account.project_id;
   if (!/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/.test(projectId || "") ||
       typeof account.client_email !== "string" || !account.client_email.includes("@")) {

@@ -4,6 +4,7 @@ import { isTelegramPaystackReference, recheckFilmOrder, registerFilmPaymentReche
 import { makeFilmMediaTicket, publicTrailer, validFilmMediaTicket } from "./handlers/filmVisibility.js";
 import { findPasswordResetUser, requestPasswordReset } from "./handlers/passwordResetRequests.js";
 import { registerPaymentSettings } from "./handlers/paymentSettings.js";
+import { registerCategories } from "./handlers/categories.js";
 import { flutterwaveReady, isFlutterwaveReference, registerFlutterwave, verifyFlutterwaveFilmByReference } from "./handlers/flutterwave.js";
 import { validPaystackWebhook } from "./handlers/paymentWebhookSignatures.js";
 ﻿import { registerAdminTransactions } from "./handlers/adminTransactions.js";
@@ -1558,6 +1559,9 @@ registerManualPayments({
   plans: () => PREMIUM_PLANS,
 });
 
+// Admin-managed film categories (home screen chips).
+registerCategories({ app, prisma, requireAdmin });
+
 const getSavedProvider = registerPaymentSettings({
   app, prisma, requireAdmin,
   isReady: provider => provider === "flutterwave"
@@ -3025,6 +3029,18 @@ app.get(
             "Film ID ko User ID bai dace ba.",
         });
       }
+
+      // JSON mode is used by the web/app client and must come from
+      // the signed-in owner of this account.
+      if (
+        req.query.format === "json" &&
+        req.webUser?.id !== webUserId
+      ) {
+        return res.status(401).json({
+          success: false,
+          message: "Ka sake shiga account ɗinka kafin download.",
+        });
+      }
       // =================================
 // VERIFY MOVIE ACCESS
 // PURCHASE OR ACTIVE PREMIUM
@@ -3203,51 +3219,50 @@ if (!purchase && !activePremium) {
       const bunnyPath =
         `/${film.bunnyVideoId}/play_${preferred}.mp4`;
 
+      // Same Bunny CDN token scheme as the working Telegram download:
+      // base64url(sha256(tokenKey + path + expires)).
+      // (The old HS256 token + a dangling "+" that appended
+      // "undefined" to the URL made every web download fail.)
       const expires =
         Math.floor(Date.now() / 1000) +
-        15 * 60;
+        3 * 60 * 60;
 
-      const signaturePayload =
-        `${bunnyPath}${expires}`;
+      const token = crypto
+        .createHash("sha256")
+        .update(tokenKey + bunnyPath + expires)
+        .digest("base64url");
 
-      const signature =
-        crypto
-          .createHmac(
-            "sha256",
-            tokenKey
-          )
-          .update(signaturePayload)
-          .digest("base64")
-          .replace(/\+/g, "-")
-          .replace(/\//g, "_")
-          .replace(/=+$/g, "");
+      const bunnyDownloadUrl =
+        `https://${hostname}${bunnyPath}` +
+        `?token=${encodeURIComponent(token)}` +
+        `&expires=${expires}`;
 
-      const token =
-        `HS256-${signature}`;
+      console.log("⬇️ DIRECT BUNNY DOWNLOAD:", {
+        webUserId,
+        filmId,
+        resolution: preferred,
+      });
 
-const bunnyDownloadUrl =
-  `https://${hostname}${bunnyPath}` +
-  `?token=${encodeURIComponent(token)}` +
-  `&expires=${expires}` +
-  
+      const safeName =
+        String(film.title || `nigfilm-${film.id}`)
+          .replace(/[^\w\s.-]+/g, "")
+          .trim()
+          .replace(/\s+/g, "-")
+          .slice(0, 80) || `nigfilm-${film.id}`;
 
-// =================================
-// REDIRECT USER DIRECTLY TO BUNNY
-// =================================
+      // The web/app client asks for JSON so it can show errors
+      // and open the signed URL itself.
+      if (req.query.format === "json") {
+        res.set("Cache-Control", "private, no-store");
+        return res.json({
+          success: true,
+          url: bunnyDownloadUrl,
+          filename: `${safeName}-${preferred}.mp4`,
+          resolution: preferred,
+        });
+      }
 
-console.log(
-  "⬇️ DIRECT BUNNY DOWNLOAD:",
-  {
-    webUserId,
-    filmId,
-    resolution: preferred,
-  }
-);
-
-return res.redirect(
-  302,
-  bunnyDownloadUrl
-);
+      return res.redirect(302, bunnyDownloadUrl);
      
     } catch (error) {
       console.error(
@@ -4044,13 +4059,13 @@ async function requireWebUser(
 const PREMIUM_PLANS = {
   WEEKLY: {
     name: "Weekly",
-    amount: 1000,
+    amount: 800,
     durationDays: 7,
   },
 
   MONTHLY: {
     name: "Monthly",
-    amount: 2500,
+    amount: 2000,
     durationDays: 30,
   },
 

@@ -500,3 +500,13 @@ model PushImage {
 
   @@index([expiresAt])
 }
+
+// Admin-managed categories shown on the web/app home screen.
+model FilmCategory {
+  id        Int      @id @default(autoincrement())
+  name      String   @unique
+  keywords  String   @default("")
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @default(now()) @updatedAt
+}

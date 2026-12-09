@@ -1,6 +1,7 @@
 import {useEffect,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
 import './ManualPayments.css';
+import {Icon} from './Icons';
 
 const newKey=()=>globalThis.crypto.randomUUID ? globalThis.crypto.randomUUID() :
   'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g,c=>{const n=globalThis.crypto.getRandomValues(new Uint8Array(1))[0]&15;return(c==='x'?n:(n&3)|8).toString(16)});
@@ -54,13 +55,21 @@ function RequestCard({request,apiUrl,token,onUpdate,onAccess}){
       {request.reviewNote&&<p>Bayanin admin: {request.reviewNote}</p>}
     </>}<Notice error={error}/></article>
 }
-export function ManualPaymentButton({apiUrl,token,kind,filmId,plan,onAccess}){
+export function ManualPaymentButton({apiUrl,token,kind,filmId,plan,onAccess,variant}){
   const [open,setOpen]=useState(false),[request,setRequest]=useState(null),[error,setError]=useState(''),[busy,setBusy]=useState(false);
   const requestKey=useRef(null),lock=useRef(false);
   useEffect(()=>{requestKey.current=null;setRequest(null);setOpen(false)},[kind,filmId,plan,token]);
   async function begin(){if(lock.current)return;setOpen(true);if(request)return;lock.current=true;setBusy(true);setError('');requestKey.current||=newKey();
     try{if(!token)throw Error('Ka shiga account domin biyan transfer.');const settings=await call(apiUrl,token,'/api/manual-payment/settings');if(!settings.settings.enabled)throw Error('Admin bai kunna biyan transfer ba tukuna.');const d=await call(apiUrl,token,'/api/manual-payment/requests',{kind,filmId,plan,requestKey:requestKey.current});setRequest(d.request)}catch(e){setError(e.message)}finally{lock.current=false;setBusy(false)}}
-  return <><button type="button" className="secondary-button" style={{width:"100%",minHeight:48,border:"2px solid #d4af37",marginTop:10}} onClick={begin}>{kind==='PREMIUM'?'Biya Premium ta bank transfer':'Saya film ta bank transfer'}</button>
+  const label=kind==='PREMIUM'?'Biya Premium ta bank transfer':'Saya film ta bank transfer';
+  const trigger=variant==='card'
+    ? <button type="button" className="watch-option-card transfer-option" onClick={begin}>
+        <span className="watch-option-icon"><Icon name="bank"/></span>
+        <span className="watch-option-copy"><strong>{label}</strong><small>Biya ta bank transfer, admin zai tabbatar.</small></span>
+        <span className="watch-option-arrow"><Icon name="chevronRight"/></span>
+      </button>
+    : <button type="button" className="secondary-button" style={{width:"100%",minHeight:48,border:"2px solid #d4af37",marginTop:10}} onClick={begin}><Icon name="bank"/> {label}</button>;
+  return <>{trigger}
     {open&&<Modal title="Biyan transfer" onClose={()=>setOpen(false)}>{busy&&<p>Ana shirya buƙata…</p>}<Notice error={error}/>{!request&&!busy&&<button type="button" onClick={begin}>Sake gwadawa</button>}
       {request&&<RequestCard request={request} apiUrl={apiUrl} token={token} onUpdate={setRequest} onAccess={onAccess}/>}</Modal>}</>;
 }

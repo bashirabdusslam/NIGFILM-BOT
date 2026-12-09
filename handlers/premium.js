@@ -8,13 +8,13 @@ import { prisma } from "../bot.js";
 export const PREMIUM_PLANS = {
   WEEKLY: {
     name: "Weekly",
-    amount: 1000,
+    amount: 800,
     durationDays: 7,
   },
 
   MONTHLY: {
     name: "Monthly",
-    amount: 2500,
+    amount: 2000,
     durationDays: 30,
   },
 

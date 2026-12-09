@@ -1,11 +1,13 @@
 import { AdminNotifications, PushBanner, PushPreference, stopAndroidPush, useAndroidPush } from "./PushNotifications";
-﻿import AdminTransactions from "./AdminTransactions";
+import AdminTransactions from "./AdminTransactions";
 import { ManualPaymentButton, ManualPaymentAdmin, ManualPaymentHistory } from "./ManualPayments";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { App as CapacitorApp } from "@capacitor/app";
 import * as tus from "tus-js-client";
 import "./App.css";
-import PublicPages from "./PublicPages";
+import { Icon } from "./Icons";
+import AdminCategories from "./AdminCategories";
+import { DEFAULT_CATEGORIES, categoryIconName, filmMatchesCategory, normalizeCategories } from "./categories";
 
 // =====================================================
 // CONFIG
@@ -282,6 +284,8 @@ const [adminNewCategory, setAdminNewCategory] =
 const [adminNewStudioId, setAdminNewStudioId] =
   useState("");
 
+const [downloadingFilmId, setDownloadingFilmId] =
+  useState(null);
 const [adminNewPrice, setAdminNewPrice] =
   useState("");
 
@@ -827,6 +831,35 @@ useEffect(() => {
     activeCategory,
     setActiveCategory,
   ] = useState("All");
+
+  // Categories are managed by the admin and stored on the server.
+  const [categories, setCategories] =
+    useState(DEFAULT_CATEGORIES);
+
+  const applyCategories = useCallback((list) => {
+    const clean = normalizeCategories(list);
+    if (clean) setCategories(clean);
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch(`${API_URL}/api/categories`, { signal: controller.signal })
+      .then((response) => (response.ok ? response.json() : null))
+      .then((data) => {
+        if (data?.success) applyCategories(data.categories);
+      })
+      .catch(() => {
+        // Keep the built-in categories if the server is unreachable.
+      });
+    return () => controller.abort();
+  }, [applyCategories]);
+
+  useEffect(() => {
+    const names = categories.map((item) => item.name);
+    if (names.length && !names.includes(adminNewCategory)) {
+      setAdminNewCategory(names[0]);
+    }
+  }, [categories, adminNewCategory]);
    const [
   activeStudio,
   setActiveStudio,
@@ -3328,48 +3361,85 @@ async function buyMovie(
     }
 
     if (
-  !isPurchased(film.id) &&
-  !hasPremium
-) {
-  setVideoError(
-    "Sai ka sayi film ko ka kunna Premium kafin download."
-  );
+      !isPurchased(film.id) &&
+      !hasPremium
+    ) {
+      setVideoError(
+        "Sai ka sayi film ko ka kunna Premium kafin download."
+      );
 
-  return;
-}
+      return;
+    }
+
+    if (downloadingFilmId) {
+      return;
+    }
+
     setVideoError("");
+
+    const isNativeApp = Boolean(
+      window.Capacitor?.isNativePlatform?.()
+    );
+
+    // Open the tab during the tap so the browser does not block it
+    // as a pop-up; it receives the signed file URL once it is ready.
+    // (A hidden iframe, used before, never showed a download and
+    // silently swallowed server errors.)
+    let downloadTab = null;
+
+    if (!isNativeApp) {
+      try {
+        downloadTab = window.open("", "_blank");
+      } catch {
+        downloadTab = null;
+      }
+    }
 
     let downloadUrl =
       `${API_URL}/api/web/movies/` +
       `${film.id}/download` +
-      `?webUserId=${user.id}`;
+      `?webUserId=${user.id}&format=json`;
 
-    if (film.hiddenFromCatalog) {
-      try {
-        const response = await fetch(`${API_URL}/api/web/movies/${film.id}/download-ticket`, {
+    setDownloadingFilmId(film.id);
+
+    try {
+      if (film.hiddenFromCatalog) {
+        const ticketResponse = await fetch(`${API_URL}/api/web/movies/${film.id}/download-ticket`, {
           method: "POST",
           headers: { Authorization: `Bearer ${getSessionToken()}` },
         });
-        const data = await readJson(response);
-        if (!response.ok || !data?.ticket) throw new Error(data?.message || "An kasa shirya download.");
-        downloadUrl += `&ticket=${encodeURIComponent(data.ticket)}`;
-      } catch (error) {
-        setVideoError(error.message);
-        return;
+        const ticketData = await readJson(ticketResponse);
+        if (!ticketResponse.ok || !ticketData?.ticket) throw new Error(ticketData?.message || "An kasa shirya download.");
+        downloadUrl += `&ticket=${encodeURIComponent(ticketData.ticket)}`;
       }
+
+      const response = await fetch(downloadUrl, {
+        headers: { Authorization: `Bearer ${getSessionToken()}` },
+        cache: "no-store",
+      });
+      const data = await readJson(response);
+
+      if (!response.ok || !data?.url) {
+        throw new Error(data?.message || "An kasa shirya download.");
+      }
+
+      if (downloadTab && !downloadTab.closed) {
+        downloadTab.location.href = data.url;
+      } else {
+        // Android app: Capacitor hands non-app URLs to the phone's
+        // browser, which downloads/plays the MP4.
+        window.location.href = data.url;
+      }
+    } catch (error) {
+      downloadTab?.close?.();
+      setVideoError(
+        error?.message === "Failed to fetch"
+          ? "An kasa haɗuwa da server. Duba internet ka sake gwadawa."
+          : error?.message || "An kasa shirya download."
+      );
+    } finally {
+      setDownloadingFilmId(null);
     }
-
-   const iframe =
-  document.createElement("iframe");
-
-iframe.style.display = "none";
-iframe.src = downloadUrl;
-
-document.body.appendChild(iframe);
-
-setTimeout(() => {
-  iframe.remove();
-}, 60 * 60 * 1000);
   }
 
   // ===================================================
@@ -4355,7 +4425,7 @@ if (
       setTrailerUploadSuccess("");
 
       const enabled =
-        !Boolean(trailerStatus?.enabled);
+        !trailerStatus?.enabled;
 
       const response = await fetch(
         `${API_URL}/api/admin/films/${filmId}/trailer-enabled`,
@@ -4443,54 +4513,18 @@ if (
               query
             );
 
-          let matchesCategory =
-            true;
+          const selectedCategory =
+            activeCategory === "All"
+              ? null
+              : categories.find(
+                  (item) => item.name === activeCategory
+                );
 
-          if (
-            activeCategory ===
-            "Hausa"
-          ) {
-            matchesCategory =
-              category.includes(
-                "hausa"
-              );
-          }
-
-          if (
-            activeCategory ===
-            "India Fassara"
-          ) {
-            matchesCategory =
-              category.includes(
-                "india"
-              ) ||
-              category.includes(
-                "indian"
-              );
-          }
-
-          if (
-            activeCategory ===
-            "American"
-          ) {
-            matchesCategory =
-              category.includes(
-                "american"
-              ) ||
-              category.includes(
-                "america"
-              );
-          }
-
-          if (
-            activeCategory ===
-            "Series"
-          ) {
-            matchesCategory =
-              category.includes(
-                "series"
-              );
-          }
+          const matchesCategory =
+            filmMatchesCategory(
+              film,
+              selectedCategory
+            );
 
           const matchesStudio =
   !activeStudio ||
@@ -4509,6 +4543,7 @@ return (
       search,
       activeCategory,
       activeStudio,
+      categories,
     ]);
 // ===================================================
 // DISCOVER AGAIN - ROTATING MOVIES
@@ -4725,8 +4760,8 @@ function requireAuth(mode = "login") {
             }
           >
             {showResetPassword
-              ? "🙈"
-              : "👁"}
+              ? <Icon name="eyeOff" />
+              : <Icon name="eye" />}
           </button>
         </label>
 
@@ -4892,7 +4927,7 @@ function requireAuth(mode = "login") {
                       : "Show password"
                   }
                 >
-                  {showPassword ? "🙈" : "👁"}
+                  {showPassword ? <Icon name="eyeOff" /> : <Icon name="eye" />}
                 </button>
               </label>
 
@@ -4979,7 +5014,7 @@ function requireAuth(mode = "login") {
                       : "Show password"
                   }
                 >
-                  {showPassword ? "🙈" : "👁"}
+                  {showPassword ? <Icon name="eyeOff" /> : <Icon name="eye" />}
                 </button>
               </label>
 
@@ -5075,7 +5110,7 @@ function requireAuth(mode = "login") {
   openProfile();
 }}
         >
-          👤
+          <Icon name="user" />
         </button>
       </div>
     </header>
@@ -5286,7 +5321,7 @@ function requireAuth(mode = "login") {
                     backdropFilter: "blur(8px)",
                   }}
                 >
-                  🎬 {movie.category || "Movie"}
+                  <Icon name="clapper" /> {movie.category || "Movie"}
                 </span>
 
                 {purchased && (
@@ -5300,7 +5335,7 @@ function requireAuth(mode = "login") {
                       fontWeight: 800,
                     }}
                   >
-                    ✓ Purchased
+                    <Icon name="check" /> Purchased
                   </span>
                 )}
               </div>
@@ -5399,7 +5434,7 @@ function requireAuth(mode = "login") {
                     backdropFilter: "blur(8px)",
                   }}
                 >
-                  🎬
+                  <Icon name="clapper" />
                 </button>
               </div>
             </div>
@@ -5422,7 +5457,7 @@ function requireAuth(mode = "login") {
                 }}
               >
                 <div className="trailer-panel-heading">
-                  <span>🎞️</span>
+                  <span><Icon name="film" /></span>
                   <strong>{t("trailer")}</strong>
                 </div>
 
@@ -5479,7 +5514,7 @@ function requireAuth(mode = "login") {
               !hasAdUnlock &&
               adUnlockStatus && (
                 <div className="movie-security-note">
-                  📺{" "}
+                  <Icon name="tv" />{" "}
                   {language === "HAUSA"
                     ? `Tallan da aka gama: ${adUnlockStatus.watchedAds || 0}/${adUnlockStatus.requiredAds || 5}`
                     : `Ads completed: ${adUnlockStatus.watchedAds || 0}/${adUnlockStatus.requiredAds || 5}`}
@@ -5503,10 +5538,14 @@ function requireAuth(mode = "login") {
                   onClick={() => downloadMovie(movie)}
                   style={{ minHeight: "46px" }}
                 >
-                  ⬇{" "}
-                  {language === "HAUSA"
-                    ? "Sauke Film"
-                    : "Download"}
+                  <Icon name="download" />{" "}
+                  {downloadingFilmId === movie.id
+                    ? language === "HAUSA"
+                      ? "Ana shiryawa..."
+                      : "Preparing..."
+                    : language === "HAUSA"
+                      ? "Sauke Film"
+                      : "Download"}
                 </button>
               )}
 
@@ -5516,7 +5555,7 @@ function requireAuth(mode = "login") {
                 onClick={goHome}
                 style={{ minHeight: "46px" }}
               >
-                🎞️{" "}
+                <Icon name="film" />{" "}
                 {language === "HAUSA"
                   ? "Sauran Films"
                   : "More Movies"}
@@ -5541,16 +5580,16 @@ function requireAuth(mode = "login") {
             >
               {purchased
                 ? language === "HAUSA"
-                  ? "✓ Wannan film yana cikin My Movies ɗinka."
-                  : "✓ This movie is in your library."
+                  ? <><Icon name="check" /> Wannan film yana cikin My Movies ɗinka.</>
+                  : <><Icon name="check" /> This movie is in your library.</>
                 : hasPremium
                   ? language === "HAUSA"
-                    ? "👑 Premium ɗinka yana aiki."
-                    : "👑 Your Premium access is active."
+                    ? <><Icon name="crown" /> Premium ɗinka yana aiki.</>
+                    : <><Icon name="crown" /> Your Premium access is active.</>
                   : hasAdUnlock
                     ? language === "HAUSA"
-                      ? "📺 An buɗe wannan film ta hanyar talla."
-                      : "📺 This movie is unlocked through ads."
+                      ? <><Icon name="tv" /> An buɗe wannan film ta hanyar talla.</>
+                      : <><Icon name="tv" /> This movie is unlocked through ads.</>
                     : language === "HAUSA"
                       ? "Za ka iya saya, amfani da Premium, ko kallon talla 5 domin buɗe film."
                       : "Buy the movie, use Premium, or watch 5 ads to unlock it."}
@@ -5672,7 +5711,7 @@ function requireAuth(mode = "login") {
                                   : "You unlocked this movie by watching 5 ads."}
                           </small>
                         </span>
-                        <span className="watch-option-arrow">›</span>
+                        <span className="watch-option-arrow"><Icon name="chevronRight" /></span>
                       </button>
                     )}
 
@@ -5686,7 +5725,7 @@ function requireAuth(mode = "login") {
                           downloadMovie(movie);
                         }}
                       >
-                        <span className="watch-option-icon">⬇</span>
+                        <span className="watch-option-icon"><Icon name="download" /></span>
                         <span className="watch-option-copy">
                           <strong>Download Movie</strong>
                           <small>
@@ -5695,7 +5734,7 @@ function requireAuth(mode = "login") {
                               : "Download the movie to your device."}
                           </small>
                         </span>
-                        <span className="watch-option-arrow">›</span>
+                        <span className="watch-option-arrow"><Icon name="chevronRight" /></span>
                       </button>
                     )}
                   </>
@@ -5709,7 +5748,7 @@ function requireAuth(mode = "login") {
                         openPremium();
                       }}
                     >
-                      <span className="watch-option-icon">👑</span>
+                      <span className="watch-option-icon"><Icon name="crown" /></span>
                       <span className="watch-option-copy">
                         <strong>
                           {hasPremium
@@ -5726,7 +5765,7 @@ function requireAuth(mode = "login") {
                               : "Choose Weekly, Monthly or Yearly Premium."}
                         </small>
                       </span>
-                      <span className="watch-option-arrow">›</span>
+                      <span className="watch-option-arrow"><Icon name="chevronRight" /></span>
                     </button>
 
                     <button
@@ -5738,7 +5777,7 @@ function requireAuth(mode = "login") {
                         buyMovie(movie);
                       }}
                     >
-                      <span className="watch-option-icon">💳</span>
+                      <span className="watch-option-icon"><Icon name="creditCard" /></span>
                       <span className="watch-option-copy">
                         <strong>
                           {paymentLoading
@@ -5753,11 +5792,12 @@ function requireAuth(mode = "login") {
                             : "Pay once and keep the movie in My Movies."}
                         </small>
                       </span>
-                      <span className="watch-option-arrow">›</span>
+                      <span className="watch-option-arrow"><Icon name="chevronRight" /></span>
                     </button>
                     <ManualPaymentButton
                       apiUrl={API_URL} token={getSessionToken()}
                       kind="FILM" filmId={movie.id}
+                      variant="card"
                       onAccess={() => { loadMyMovies(false); loadPremiumStatus(); }}
                     />
                     <button
@@ -5774,7 +5814,7 @@ function requireAuth(mode = "login") {
                       }}
                     >
                       <span className="watch-option-icon">
-                        📺
+                        <Icon name="tv" />
                       </span>
 
                       <span className="watch-option-copy">
@@ -5794,7 +5834,7 @@ function requireAuth(mode = "login") {
                       </span>
 
                       <span className="watch-option-arrow">
-                        ›
+                        <Icon name="chevronRight" />
                       </span>
                     </button>
 
@@ -5809,7 +5849,7 @@ function requireAuth(mode = "login") {
                     setTutorialOpen(true);
                   }}
                 >
-                  <span className="watch-option-icon">🎥</span>
+                  <span className="watch-option-icon"><Icon name="video" /></span>
                   <span className="watch-option-copy">
                     <strong>How to Buy / Activate Premium</strong>
                     <small>
@@ -5818,7 +5858,7 @@ function requireAuth(mode = "login") {
                         : "Watch a guide on buying a movie or activating Premium."}
                     </small>
                   </span>
-                  <span className="watch-option-arrow">›</span>
+                  <span className="watch-option-arrow"><Icon name="chevronRight" /></span>
                 </button>
               </div>
             </section>
@@ -5846,7 +5886,7 @@ function requireAuth(mode = "login") {
 
               <div className="watch-options-header">
                 <div className="watch-options-brand-icon tutorial-brand-icon">
-                  🎥
+                  <Icon name="video" />
                 </div>
 
                 <div>
@@ -5992,7 +6032,7 @@ function requireAuth(mode = "login") {
               0 && (
               <div className="status">
                 <p>
-                  🎬 Ba ka sayi
+                  <Icon name="clapper" /> Ba ka sayi
                   film ba tukuna.
                 </p>
 
@@ -6073,7 +6113,7 @@ if (
         {films.length === 0 ? (
           <div className="status">
             <p>
-              🎬 Babu fina-finai a yanzu.
+              <Icon name="clapper" /> Babu fina-finai a yanzu.
             </p>
           </div>
         ) : (
@@ -6105,6 +6145,11 @@ if (
         ? <AdminNotifications apiUrl={API_URL} token={getSessionToken()} adminUserId={user.id} />
         : <p>Admin access required.</p>}
     </main></div>;
+  }
+  if (page === "adminCategories") {
+    return <div className="app">{header}{user?.role === "ADMIN"
+      ? <AdminCategories apiUrl={API_URL} token={getSessionToken()} onBack={openProfile} onChange={applyCategories} />
+      : <main><p>Admin access required.</p><button onClick={goHome}>Home</button></main>}</div>;
   }
   if (page === "adminTransactions") {
     return <div className="app">{header}{user?.role === "ADMIN"
@@ -6702,21 +6747,11 @@ if (page === "adminPasswordResets") {
           }
         }}
       >
-        <option value="Hausa">
-          Hausa
-        </option>
-
-        <option value="India Fassara">
-          India Fassara
-        </option>
-
-        <option value="American">
-          American
-        </option>
-
-        <option value="Series">
-          Series
-        </option>
+        {categories.map((item) => (
+          <option key={item.id} value={item.name}>
+            {item.name}
+          </option>
+        ))}
       </select>
     </div>
 
@@ -7003,15 +7038,28 @@ if (page === "adminPasswordResets") {
             Category
           </label>
 
-          <input
-            type="text"
+          <select
             value={adminEditCategory}
             onChange={(event) =>
               setAdminEditCategory(
                 event.target.value
               )
             }
-          />
+          >
+            {adminEditCategory &&
+              !categories.some(
+                (item) => item.name === adminEditCategory
+              ) && (
+                <option value={adminEditCategory}>
+                  {adminEditCategory} (na da)
+                </option>
+              )}
+            {categories.map((item) => (
+              <option key={item.id} value={item.name}>
+                {item.name}
+              </option>
+            ))}
+          </select>
         </div>
 
         <div className="admin-upload-field">
@@ -7893,7 +7941,7 @@ if (page === "adminPasswordResets") {
               </p>
 
               <h2>
-                👑 Premium Membership
+                <Icon name="crown" /> Premium Membership
               </h2>
 
               <p className="details-description">
@@ -7904,7 +7952,7 @@ if (page === "adminPasswordResets") {
 
               {hasPremium && (
                 <div className="movie-security-note">
-                  👑 Premium ɗinka yana aiki yanzu.
+                  <Icon name="crown" /> Premium ɗinka yana aiki yanzu.
                   {premiumStatus?.subscription?.plan
                     ? ` Plan: ${premiumStatus.subscription.plan}.`
                     : ""}
@@ -7955,7 +8003,7 @@ if (page === "adminPasswordResets") {
                             fontSize: "28px",
                           }}
                         >
-                          👑
+                          <Icon name="crown" />
                         </span>
 
                         <h3
@@ -8005,8 +8053,8 @@ if (page === "adminPasswordResets") {
                           plan.id
                             ? "Opening payment..."
                             : hasPremium
-                              ? "👑 Extend Premium"
-                              : "👑 Go Premium"}
+                              ? <><Icon name="crown" /> Extend Premium</>
+                              : <><Icon name="crown" /> Go Premium</>}
                         </button>
                         <ManualPaymentButton apiUrl={API_URL} token={getSessionToken()}
                           kind="PREMIUM" plan={plan.id}
@@ -8067,38 +8115,38 @@ if (page === "adminPasswordResets") {
               </p>
 
               <h2>
-                👤 Profile
+                <Icon name="user" /> Profile
               </h2>
 
               <div className="details-meta">
                 <span>
-                  👤{" "}
+                  <Icon name="user" />{" "}
                   {user.fullName}
                 </span>
 
                 <span>
-                  📱{" "}
+                  <Icon name="phone" />{" "}
                   {user.phone}
                 </span>
 
                 {user?.role ===
                   "ADMIN" && (
                   <span>
-                    🛡️ Admin
+                    <Icon name="shield" /> Admin
                   </span>
                 )}
 
                 {premiumLoading ? (
                   <span>
-                    👑 Checking Premium...
+                    <Icon name="crown" /> Checking Premium...
                   </span>
                 ) : hasPremium ? (
                   <span>
-                    👑 Premium Active
+                    <Icon name="crown" /> Premium Active
                   </span>
                 ) : (
                   <span>
-                    🎬 Standard Account
+                    <Icon name="clapper" /> Standard Account
                   </span>
                 )}
               </div>
@@ -8118,7 +8166,7 @@ if (page === "adminPasswordResets") {
               {hasPremium &&
                 premiumStatus?.subscription && (
                   <div className="movie-security-note">
-                    👑 Premium ɗinka yana aiki.
+                    <Icon name="crown" /> Premium ɗinka yana aiki.
                     {premiumStatus.subscription.plan
                       ? ` Plan: ${premiumStatus.subscription.plan}.`
                       : ""}
@@ -8131,7 +8179,7 @@ if (page === "adminPasswordResets") {
                 )}
 
               <div className="preference-panel">
-                <h3>⚙️ {t("accountSettings")}</h3>
+                <h3><Icon name="settings" /> {t("accountSettings")}</h3>
 
                 <div className="preference-grid">
                   <div className="preference-card">
@@ -8183,8 +8231,8 @@ if (page === "adminPasswordResets") {
                   onClick={openPremium}
                 >
                   {hasPremium
-                    ? "👑 Premium Plans"
-                    : "👑 Go Premium"}
+                    ? <><Icon name="crown" /> Premium Plans</>
+                    : <><Icon name="crown" /> Go Premium</>}
                 </button>
 
                 <button
@@ -8194,7 +8242,7 @@ if (page === "adminPasswordResets") {
                     openMyMovies
                   }
                 >
-                  🎬 My Movies
+                  <Icon name="clapper" /> My Movies
                 </button>
 
                 <button
@@ -8204,7 +8252,7 @@ if (page === "adminPasswordResets") {
                     goHome
                   }
                 >
-                  🏠 Home
+                  <Icon name="home" /> Home
                 </button>
 
                 {user?.role ===
@@ -8216,7 +8264,7 @@ if (page === "adminPasswordResets") {
                       openAdminUpload
                     }
                   >
-                    ⚙️ Admin Upload
+                    <Icon name="settings" /> Admin Upload
                   </button>
                 )}
 
@@ -8226,7 +8274,7 @@ if (page === "adminPasswordResets") {
     className="secondary-button"
     onClick={openAdminManageFilms}
   >
-    🎬 Manage Films
+    <Icon name="clapper" /> Manage Films
   </button>
 )}
 
@@ -8236,19 +8284,20 @@ if (page === "adminPasswordResets") {
     className="secondary-button"
     onClick={openAdminPasswordResets}
   >
-    🔐 Password Resets
+    <Icon name="key" /> Password Resets
   </button>
 )}
 
 <PushPreference push={push} language={language} />
-{user?.role === "ADMIN" && <button type="button" className="secondary-button" onClick={() => navigateTo("adminNotifications")}>{language === "HAUSA" ? "Tura sanarwa" : "Send notifications"}</button>}
-{user?.role === "ADMIN" && <button type="button" className="secondary-button" onClick={() => navigateTo("adminTransactions")}>Dukkan Transactions</button>}
+{user?.role === "ADMIN" && <button type="button" className="secondary-button" onClick={() => navigateTo("adminNotifications")}><Icon name="bell" /> {language === "HAUSA" ? "Tura sanarwa" : "Send notifications"}</button>}
+{user?.role === "ADMIN" && <button type="button" className="secondary-button" onClick={() => navigateTo("adminTransactions")}><Icon name="receipt" /> Dukkan Transactions</button>}
+{user?.role === "ADMIN" && <button type="button" className="secondary-button" onClick={() => navigateTo("adminCategories")}><Icon name="tag" /> Categories</button>}
 <button type="button" className="secondary-button" onClick={() => navigateTo("manualPaymentHistory")}>
-  🏦 Buƙatun transfer / access
+  <Icon name="bank" /> Buƙatun transfer / access
 </button>
 {user?.role === "ADMIN" && (
   <button type="button" className="secondary-button" onClick={() => navigateTo("manualPaymentAdmin")}>
-    🛡️ Transfer da buɗe access
+    <Icon name="shield" /> Transfer da buɗe access
   </button>
 )}
 <button
@@ -8256,7 +8305,7 @@ if (page === "adminPasswordResets") {
   className="secondary-button"
   onClick={logout}
 >
-  🚪 Logout
+  <Icon name="logout" /> Logout
 </button>
               </div>
             </div>
@@ -8290,7 +8339,7 @@ if (page === "adminPasswordResets") {
       <section className="search-section">
         <div className="search-box">
           <span>
-            🔍
+            <Icon name="search" />
           </span>
 
           <input
@@ -8342,7 +8391,7 @@ if (page === "adminPasswordResets") {
                 );
             }}
           >
-            🎬 {t("browseMovies")}
+            <Icon name="clapper" /> {t("browseMovies")}
           </button>
         </div>
       </section>
@@ -8355,36 +8404,8 @@ if (page === "adminPasswordResets") {
         </div>
 
         <div className="categories">
-          {[
-            [
-              "All",
-              "🔥 All",
-            ],
-
-            [
-              "Hausa",
-              "🎬 Hausa",
-            ],
-
-            [
-              "India Fassara",
-              "🇮🇳 India Fassara",
-            ],
-
-            [
-              "American",
-              "🇺🇸 American",
-            ],
-
-            [
-              "Series",
-              "📺 Series",
-            ],
-          ].map(
-            ([
-              category,
-              label,
-            ]) => (
+          {["All", ...categories.map((item) => item.name)].map(
+            (category) => (
               <button
                 key={
                   category
@@ -8402,7 +8423,8 @@ if (page === "adminPasswordResets") {
                   )
                 }
               >
-                {label}
+                <Icon name={categoryIconName(category)} />
+                {category}
               </button>
             )
           )}
@@ -8475,7 +8497,7 @@ if (page === "adminPasswordResets") {
         </p>
 
         <strong>
-          🏢 {activeStudio.name}
+          <Icon name="building" /> {activeStudio.name}
         </strong>
 
         {activeStudio.description && (
@@ -8546,7 +8568,7 @@ if (page === "adminPasswordResets") {
             0 && (
             <div className="status">
               <p>
-                🎬 Babu film a
+                <Icon name="clapper" /> Babu film a
                 wannan category.
               </p>
             </div>
@@ -8759,7 +8781,7 @@ if (page === "adminPasswordResets") {
               marginBottom: "6px",
             }}
           >
-            🏢 {studio.name}
+            <Icon name="building" /> {studio.name}
           </strong>
 
           <small>
@@ -8919,7 +8941,7 @@ function DashboardMovieGrid({
                 />
 
                 <span className="row-price">
-                  🔒 ACCESS
+                  <Icon name="lock" /> ACCESS
                 </span>
 
                 <span className="row-play">
@@ -9143,7 +9165,7 @@ function MovieRow({
               />
 
               <span className="row-price">
-                🔒 ACCESS
+                <Icon name="lock" /> ACCESS
               </span>
 
               <span className="row-play">
@@ -9318,7 +9340,7 @@ function VerticalMovieList({
                 </span>
 
                 <strong>
-                  🔒 ACCESS
+                  <Icon name="lock" /> ACCESS
                 </strong>
 
                 <div
@@ -9593,7 +9615,7 @@ function startPreview(film) {
     >
       <div className="row-heading">
         <h3>
-          🎞️ {title}
+          <Icon name="film" /> {title}
         </h3>
 
         <span>
@@ -9825,7 +9847,7 @@ function MovieGrid({
 
                 {!purchased && (
                   <span className="price">
-                    🔒 ACCESS
+                    <Icon name="lock" /> ACCESS
                   </span>
                 )}
 
@@ -10884,7 +10906,7 @@ function BottomNav({
             goHome
           }
         >
-          <span>🏠</span>
+          <span><Icon name="home" /></span>
           Home
         </button>
 
@@ -10894,7 +10916,7 @@ function BottomNav({
             goSearch
           }
         >
-          <span>🔍</span>
+          <span><Icon name="search" /></span>
           Search
         </button>
 <button
@@ -10908,7 +10930,7 @@ function BottomNav({
     goAllMovies
   }
 >
-  <span>🍿</span>
+  <span><Icon name="popcorn" /></span>
   All Movies
 </button>
         <button
@@ -10923,7 +10945,7 @@ function BottomNav({
             loadMyMovies()
           }
         >
-          <span>🎬</span>
+          <span><Icon name="clapper" /></span>
           My Movies
         </button>
 
@@ -10939,7 +10961,7 @@ function BottomNav({
             openProfile
           }
         >
-          <span>👤</span>
+          <span><Icon name="user" /></span>
           Profile
         </button>
       </nav>

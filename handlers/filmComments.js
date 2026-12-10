@@ -6,6 +6,8 @@
 // The table is created here (raw SQL) as well as in the Prisma migration,
 // so it works even if the host does not run `prisma migrate deploy`.
 
+import { queueCommentReplyPush } from "./pushNotifications.js";
+
 const MAX_LEN = 500;
 const PAGE = 20;
 
@@ -24,7 +26,7 @@ const shortName = (fullName) => {
   return parts[1] ? `${first} ${parts[1][0].toUpperCase()}.` : first;
 };
 
-export function registerFilmComments({ app, prisma, requireWebUser }) {
+export function registerFilmComments({ app, prisma, requireWebUser, notifyReply = queueCommentReplyPush }) {
   let ready = null;
   const ensureTable = () => {
     ready ||= (async () => {
@@ -147,14 +149,16 @@ export function registerFilmComments({ app, prisma, requireWebUser }) {
     // replying to a reply keeps the thread and tags that person's name.
     let parentId = null;
     let replyToName = "";
+    let replyToUserId = null;
     const replyTo = positiveId(req.body?.replyTo);
     if (replyTo) {
       const target = (await prisma.$queryRaw`
-        SELECT "id", "parentId", "authorName" FROM "NfFilmComment"
+        SELECT "id", "parentId", "authorName", "userId" FROM "NfFilmComment"
         WHERE "id" = ${replyTo} AND "filmId" = ${filmId}`)[0];
       if (!target) return res.status(404).json({ success: false, message: "Comment ɗin da kake amsawa ya goge." });
       parentId = target.parentId || target.id;
       replyToName = target.authorName || "";
+      replyToUserId = target.userId ?? null;
     }
     const authorName = shortName(user.fullName);
     const rows = await prisma.$queryRaw`
@@ -162,6 +166,13 @@ export function registerFilmComments({ app, prisma, requireWebUser }) {
       VALUES (${filmId}, ${user.id}, ${authorName}, ${body}, ${parentId}, ${replyToName})
       RETURNING "id", "authorName", "body", "parentId", "replyToName", "createdAt"`;
     const row = rows[0];
+    if (replyToUserId && Number(replyToUserId) !== Number(user.id)) {
+      // Fire-and-forget: a push problem never fails the comment.
+      Promise.resolve()
+        .then(() => notifyReply({ prisma, filmId, commentId: row.id, recipientUserId: replyToUserId,
+          replierUserId: user.id, replierName: authorName, body }))
+        .catch(() => {});
+    }
     return res.json({
       success: true,
       comment: { ...row, mine: true, canDelete: true, replies: [] },

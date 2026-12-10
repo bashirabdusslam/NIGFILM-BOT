@@ -108,6 +108,61 @@ function posterMime(bytes) {
   return null;
 }
 
+const POSTER_EXT = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" };
+
+export function telegramErrorText(error) {
+  const desc = error?.response?.description || error?.description;
+  const code = error?.response?.error_code || error?.error_code;
+  const raw = desc ? `${code ? code + " " : ""}${desc}` : String(error?.message || error?.code || error || "unknown");
+  // Never leak the bot token that appears in Bot API request URLs.
+  return raw.replace(/bot\d+:[A-Za-z0-9_-]+/g, "bot[REDACTED]").slice(0, 300);
+}
+
+// Sends the poster to the admin chat and returns the largest photo file_id.
+// Try 1: Telegraf (filename with a real extension). Try 2, only on a network error
+// such as "socket hang up" (stale keep-alive socket): direct Bot API call with native
+// fetch + FormData on a fresh connection, with a timeout.
+export async function uploadPosterToTelegram({ telegram, chatId, bytes, mime, caption, fetcher = fetch, timeoutMs = 45000 }) {
+  const filename = `poster.${POSTER_EXT[mime] || "jpg"}`;
+  const pick = (message) => {
+    const photos = Array.isArray(message?.photo) ? message.photo : [];
+    return photos[photos.length - 1]?.file_id || null;
+  };
+  let firstError;
+  try {
+    const message = await telegram.sendPhoto(chatId, { source: bytes, filename }, { caption, disable_notification: true });
+    const id = pick(message);
+    if (id) return id;
+    firstError = new Error("Telegram bai dawo da photo ba.");
+  } catch (error) {
+    if (error?.response?.error_code) throw error; // real Bot API error: retrying won't help
+    firstError = error;
+  }
+  const token = telegram?.token;
+  if (!token) throw firstError;
+  const apiRoot = String(telegram?.options?.apiRoot || "https://api.telegram.org").replace(/\/$/, "");
+  const form = new FormData();
+  form.append("chat_id", String(chatId));
+  form.append("caption", caption || "");
+  form.append("disable_notification", "true");
+  form.append("photo", new Blob([bytes], { type: mime || "image/jpeg" }), filename);
+  let response;
+  try {
+    response = await fetcher(`${apiRoot}/bot${token}/sendPhoto`, { method: "POST", body: form, signal: AbortSignal.timeout(timeoutMs) });
+  } catch (error) {
+    throw new Error(`${telegramErrorText(firstError)}; retry: ${telegramErrorText(error)}`);
+  }
+  const data = await response.json().catch(() => null);
+  if (!data?.ok) {
+    const err = new Error(data?.description || `HTTP ${response.status}`);
+    err.response = { error_code: data?.error_code || response.status, description: data?.description || `HTTP ${response.status}` };
+    throw err;
+  }
+  const id = pick(data.result);
+  if (!id) throw new Error("Telegram bai dawo da photo ba.");
+  return id;
+}
+
 // Validates fields for a new film. Same rules as POST /api/admin/films,
 // plus "genre" as an alias of category and studio lookup by name/slug.
 export async function parseNewFilm(body, prisma) {
@@ -302,7 +357,8 @@ export function registerFilmFromLink({ app, prisma, requireAdmin, bot, adminChat
           return res.status(400).json({ success: false, message: "Film ID bai dace ba." });
         }
         const bytes = req.body;
-        if (!posterMime(bytes)) {
+        const mime = posterMime(bytes);
+        if (!mime) {
           return res.status(400).json({ success: false, message: "Zaɓi hoton JPG, PNG ko WEBP da bai wuce 5 MB ba." });
         }
         if (!bot || !adminChatId) {
@@ -311,24 +367,31 @@ export function registerFilmFromLink({ app, prisma, requireAdmin, bot, adminChat
         const film = await prisma.film.findUnique({ where: { id: filmId }, select: { id: true, title: true } });
         if (!film) return res.status(404).json({ success: false, message: "Ba a samu wannan film ba." });
 
-        const message = await bot.telegram.sendPhoto(
-          adminChatId,
-          { source: bytes, filename: "poster" },
-          { caption: `🖼️ Poster: ${film.title} (#${film.id})`, disable_notification: true }
-        );
-        const photos = Array.isArray(message?.photo) ? message.photo : [];
-        const best = photos[photos.length - 1];
-        if (!best?.file_id) return res.status(502).json({ success: false, message: "Telegram bai dawo da poster ba." });
+        let fileId;
+        try {
+          fileId = await uploadPosterToTelegram({
+            telegram: bot.telegram,
+            chatId: adminChatId,
+            bytes,
+            mime,
+            caption: `🖼️ Poster: ${film.title} (#${film.id})`,
+          });
+        } catch (error) {
+          const detail = telegramErrorText(error);
+          console.error("❌ ADMIN POSTER UPLOAD ERROR (telegram):", detail);
+          return res.status(502).json({ success: false, message: `Telegram ya ƙi poster: ${detail}. Sake gwadawa daga Manage Films.` });
+        }
 
         const updated = await prisma.film.update({
           where: { id: film.id },
-          data: { posterFileId: best.file_id, posterUrl: null },
+          data: { posterFileId: fileId, posterUrl: null },
           select: FILM_SELECT,
         });
         return res.status(200).json({ success: true, message: "An saka poster.", film: publicFilm(updated) });
       } catch (error) {
-        console.error("❌ ADMIN POSTER UPLOAD ERROR:", error?.response?.error_code || error?.message);
-        return res.status(500).json({ success: false, message: "An kasa saka poster." });
+        const detail = telegramErrorText(error);
+        console.error("❌ ADMIN POSTER UPLOAD ERROR:", detail);
+        return res.status(500).json({ success: false, message: `An kasa saka poster: ${detail}` });
       }
     }
   );

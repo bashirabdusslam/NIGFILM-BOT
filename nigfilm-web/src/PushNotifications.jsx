@@ -147,7 +147,10 @@ export function useAndroidPush(apiUrl,session) {
         (validFilm && image === `${base}/api/films/${validFilm}/poster`)
       ) ? image : null;
       setMessage({title:notification.title || "NIGFILM",body:notification.body || "",imageUrl,filmId:validFilm});
-      if (tapped && validFilm) setOpenFilmId(validFilm);
+      if (tapped && validFilm) {
+        if (notification.data?.section === "comments") window.__nfScrollToComments = validFilm;
+        setOpenFilmId(validFilm);
+      }
     };
     const clear = () => clearTimeout(registrationTimer.current);
     async function setup() {

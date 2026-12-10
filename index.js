@@ -8,6 +8,7 @@ import { registerCategories } from "./handlers/categories.js";
 import { registerHouseAds } from "./handlers/houseAds.js";
 import { registerFilmComments } from "./handlers/filmComments.js";
 import { registerFilmFromLink } from "./handlers/filmFromLink.js";
+import { announceFilmById, startFilmAnnounceWatcher } from "./handlers/filmAnnounce.js";
 import { flutterwaveReady, isFlutterwaveReference, registerFlutterwave, verifyFlutterwaveFilmByReference } from "./handlers/flutterwave.js";
 import { validPaystackWebhook } from "./handlers/paymentWebhookSignatures.js";
 ﻿import { registerAdminTransactions } from "./handlers/adminTransactions.js";
@@ -1549,6 +1550,9 @@ registerCategories({ app, prisma, requireAdmin });
 
 // Film video "Daga link": Bunny Stream fetches the video from a URL; plus poster upload.
 registerFilmFromLink({ app, prisma, requireAdmin, bot, adminChatId: ADMIN_ID });
+
+// Auto "Sabon Film" push once a new film's video is playable (once per film, not hidden).
+startFilmAnnounceWatcher({ prisma, baseUrl: PUBLIC_BASE_URL });
 
 const getSavedProvider = registerPaymentSettings({
   app, prisma, requireAdmin,
@@ -6148,6 +6152,10 @@ app.get(
           : ready
             ? 100
             : 0;
+
+      if (playable) {
+        announceFilmById({ prisma, filmId: film.id, baseUrl: PUBLIC_BASE_URL });
+      }
 
       console.log(
         "🎬❌ BUNNY STATUS:",

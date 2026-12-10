@@ -322,6 +322,32 @@ const [adminNewVideoUrl, setAdminNewVideoUrl] =
   useState("");
 const [adminNewPosterFile, setAdminNewPosterFile] =
   useState(null);
+const adminNewPosterPreview = useMemo(
+  () => (adminNewPosterFile ? URL.createObjectURL(adminNewPosterFile) : ""),
+  [adminNewPosterFile]
+);
+useEffect(() => () => { if (adminNewPosterPreview) URL.revokeObjectURL(adminNewPosterPreview); }, [adminNewPosterPreview]);
+const [adminEditPosterFile, setAdminEditPosterFile] = useState(null);
+const [adminPosterSaving, setAdminPosterSaving] = useState(false);
+
+// Sends a poster image for a film; returns { ok, message, film }.
+async function uploadFilmPoster(filmId, file) {
+  const response = await fetch(`${API_URL}/api/admin/films/${filmId}/poster`, {
+    method: "POST",
+    headers: {
+      "Content-Type": file.type || "application/octet-stream",
+      Authorization: `Bearer ${getSessionToken()}`,
+    },
+    body: file,
+  });
+  const data = await readJson(response);
+  const film = data?.film
+    ? { ...data.film, id: Number(data.film.id), posterUrl: data.film.posterUrl && !String(data.film.posterUrl).startsWith("/api/films/")
+        ? data.film.posterUrl
+        : `/api/films/${data.film.id}/poster?v=${Date.now()}` }
+    : null;
+  return { ok: response.ok, message: data?.message || (response.ok ? "An saka poster." : "An kasa saka poster."), film };
+}
 // ===================================================
 // MOVIE ROTATION
 // ===================================================
@@ -621,19 +647,8 @@ async function createAdminFilm() {
     // Poster (optional)
     if (createdFilm?.id && adminNewPosterFile) {
       try {
-        const posterResponse = await fetch(
-          `${API_URL}/api/admin/films/${createdFilm.id}/poster`,
-          {
-            method: "POST",
-            headers: {
-              "Content-Type": adminNewPosterFile.type || "application/octet-stream",
-              Authorization: `Bearer ${token}`,
-            },
-            body: adminNewPosterFile,
-          }
-        );
-        const posterData = await readJson(posterResponse);
-        notes.push(posterResponse.ok ? "🖼️ An saka poster." : `⚠️ Poster: ${posterData?.message || "an kasa saka poster."}`);
+        const poster = await uploadFilmPoster(createdFilm.id, adminNewPosterFile);
+        notes.push(poster.ok ? "🖼️ An saka poster." : `⚠️ Poster: ${poster.message} (Za ka iya sake saka shi a Manage Films → Edit.)`);
       } catch {
         notes.push("⚠️ An kasa saka poster. Za ka iya sake gwadawa daga baya.");
       }
@@ -1591,6 +1606,10 @@ const [
         if (controller.signal.aborted) return;
         setFilms((current) => current.some((film) => film.id === filmId) ? current : [movie, ...current]);
         openFilm(movie);
+        if (window.__nfScrollToComments === filmId) {
+          window.__nfScrollToComments = null;
+          setTimeout(() => document.getElementById("film-comments")?.scrollIntoView({ behavior: "smooth", block: "start" }), 600);
+        }
         push.dismiss();
       } catch {
         if (controller.signal.aborted) return;
@@ -4076,9 +4095,36 @@ upload.start();
   );
   setAdminEditPrice(String(film.price ?? ""));
   setAdminEditFeatured(Boolean(film.featured));
+  setAdminEditPosterFile(null);
   setAdminManageError("");
   setAdminManageSuccess("");
 }
+
+  async function saveAdminFilmPoster() {
+    if (!adminEditingFilm?.id || !adminEditPosterFile) {
+      setAdminManageError("Zaɓi hoton poster tukuna.");
+      return;
+    }
+    try {
+      setAdminPosterSaving(true);
+      setAdminManageError("");
+      setAdminManageSuccess("");
+      const result = await uploadFilmPoster(adminEditingFilm.id, adminEditPosterFile);
+      if (!result.ok) throw new Error(result.message);
+      if (result.film) {
+        const merge = (film) => (Number(film.id) === Number(result.film.id) ? { ...film, ...result.film } : film);
+        setFilms((current) => current.map(merge));
+        setAdminCatalogFilms((current) => current.map(merge));
+        setAdminEditingFilm((current) => (current ? { ...current, ...result.film } : current));
+      }
+      setAdminEditPosterFile(null);
+      setAdminManageSuccess("🖼️ An saka poster.");
+    } catch (error) {
+      setAdminManageError(error?.message || "An kasa saka poster.");
+    } finally {
+      setAdminPosterSaving(false);
+    }
+  }
   // ===================================================
   // ADMIN - CLOSE FILM EDITOR
   // ===================================================
@@ -4095,6 +4141,7 @@ upload.start();
     setAdminEditStudioId("");
     setAdminEditPrice("");
     setAdminEditFeatured(false);
+    setAdminEditPosterFile(null);
     setAdminManageError("");
     setAdminManageSuccess("");
   }
@@ -5743,6 +5790,7 @@ function requireAuth(mode = "login") {
             </div>
           </section>
 
+          <div id="film-comments" />
           <FilmComments
             apiUrl={API_URL}
             filmId={selectedFilm.id}
@@ -7005,6 +7053,13 @@ if (page === "adminPasswordResets") {
           setAdminNewPosterFile(event.target.files?.[0] || null)
         }
       />
+      {adminNewPosterPreview && (
+        <img
+          src={adminNewPosterPreview}
+          alt="Poster preview"
+          style={{ width: "120px", borderRadius: "10px", marginTop: "8px", objectFit: "cover" }}
+        />
+      )}
     </div>
 
     <div className="admin-upload-field">
@@ -7361,6 +7416,27 @@ if (page === "adminPasswordResets") {
 
           ⭐ Show in Featured Movies
         </label>
+
+        <div className="admin-upload-field">
+          <label htmlFor="admin-edit-poster">🖼️ Poster</label>
+          <input
+            id="admin-edit-poster"
+            type="file"
+            accept="image/jpeg,image/png,image/webp"
+            disabled={adminPosterSaving}
+            onChange={(event) => setAdminEditPosterFile(event.target.files?.[0] || null)}
+          />
+          {adminEditPosterFile && (
+            <button
+              type="button"
+              className="secondary-button"
+              disabled={adminPosterSaving}
+              onClick={saveAdminFilmPoster}
+            >
+              {adminPosterSaving ? "⏳ Ana saka poster..." : "🖼️ Saka poster"}
+            </button>
+          )}
+        </div>
 
         <div className="details-actions">
           <button

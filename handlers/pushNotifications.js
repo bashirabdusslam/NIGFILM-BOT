@@ -100,7 +100,8 @@ export function createFcmClient({loadConfig = config, fetcher = globalThis.fetch
   }
   async function send(deviceToken, job, c) {
     const filmId = filmIdFromCampaign(job.id);
-    const dataPayload = { ...(job.imageUrl ? {imageUrl:job.imageUrl} : {}), ...(filmId ? {filmId:String(filmId)} : {}) };
+    const dataPayload = { ...(job.imageUrl ? {imageUrl:job.imageUrl} : {}), ...(filmId ? {filmId:String(filmId)} : {}),
+      ...(job.id.startsWith("comment-reply:") ? {section:"comments"} : {}) };
     try {
       const response = await fetcher(`https://fcm.googleapis.com/v1/projects/${c.projectId}/messages:send`, {
         method:"POST", signal:AbortSignal.timeout(TIMEOUT),
@@ -139,7 +140,8 @@ const audienceFilter = targetUserId => ({
 });
 
 const filmCampaignId = filmId => `film-public:${filmId}`;
-const filmIdFromCampaign = id => Number(/^film-public:([1-9]\d*)$/.exec(id)?.[1] || 0);
+const filmIdFromCampaign = id => Number(/^(?:film-public|comment-reply):([1-9]\d*)(?::\d+)?$/.exec(id)?.[1] || 0);
+const commentReplyCampaignId = (filmId, commentId) => `comment-reply:${filmId}:${commentId}`;
 
 async function filmIsReadyForApp(film) {
   if (!film.bunnyVideoId) return Boolean(film.webVideoUrl);
@@ -183,8 +185,8 @@ export async function queuePublishedFilmPush({prisma,film,baseUrl,retry = false,
     if (url.protocol === "https:" && film.posterFileId) imageUrl = url.href;
   } catch {}
   const payload = {
-    imageUrl,title:"Sabon fim a NIGFILM",
-    body:`${film.title.slice(0,240)} — taɓa nan don duba fim ɗin.`,
+    imageUrl,title:"Sabon Film 🎬",
+    body:`${film.title.slice(0,240)} ya shigo NIGFILM yanzu. Kalli yanzu!`,
     estimatedDevices,lastDeviceId:newest.id,
   };
   if (existing) {
@@ -202,6 +204,30 @@ export async function queuePublishedFilmPush({prisma,film,baseUrl,retry = false,
     throw error;
   }
   return {status:"queued",estimatedDevices};
+}
+
+// Push to one user when someone replies to their comment. Never throws.
+export async function queueCommentReplyPush({prisma,filmId,commentId,recipientUserId,replierUserId,replierName,body,isConfigured = configured}) {
+  try {
+    if (!recipientUserId || Number(recipientUserId) === Number(replierUserId)) return {status:"self"};
+    if (!isConfigured()) return {status:"notConfigured"};
+    const where = audienceFilter(Number(recipientUserId));
+    const newest = await prisma.pushDevice.findFirst({where,orderBy:{id:"desc"},select:{id:true}});
+    if (!newest) return {status:"noDevices"};
+    const estimatedDevices = await prisma.pushDevice.count({where:{...where,id:{lte:newest.id}}});
+    const text = String(body || "").replace(/\s+/g," ").trim();
+    await prisma.pushCampaign.create({data:{
+      id:commentReplyCampaignId(filmId,commentId),adminId:0,targetUserId:Number(recipientUserId),imageUrl:null,
+      title:`${String(replierName || "Wani").slice(0,50)} ya ba ka amsa`,
+      body:text.length > 80 ? `${text.slice(0,79)}…` : text,
+      estimatedDevices,lastDeviceId:newest.id,
+    }});
+    return {status:"queued",estimatedDevices};
+  } catch (error) {
+    if (error?.code === "P2002") return {status:"alreadyQueued"};
+    console.error("COMMENT REPLY PUSH ERROR:", error?.code || error?.name || "error");
+    return {status:"error"};
+  }
 }
 
 const view = {

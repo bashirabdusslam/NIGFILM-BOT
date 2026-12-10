@@ -7,6 +7,7 @@ import { ManualPaymentButton, ManualPaymentAdmin, ManualPaymentHistory } from ".
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { App as CapacitorApp } from "@capacitor/app";
 import * as tus from "tus-js-client";
+import { setUploadConfig, startFileUpload, startLinkUpload, subscribeUploads } from "./uploadManager";
 import "./App.css";
 import { Icon } from "./Icons";
 import AdminCategories from "./AdminCategories";
@@ -22,6 +23,10 @@ const API_URL =
   globalThis.__NIGFILM_CONFIG__?.API_URL ||
   import.meta.env.VITE_API_URL ||
    "https://nigfilm-bot.onrender.com";
+setUploadConfig({
+  apiUrl: API_URL,
+  getToken: () => localStorage.getItem("nigfilm_session_token") || "",
+});
 const BUNNY_LIBRARY_ID =
   import.meta.env.VITE_BUNNY_LIBRARY_ID ||
   "726332";
@@ -307,6 +312,16 @@ const [adminCreateError, setAdminCreateError] =
 
 const [adminCreateSuccess, setAdminCreateSuccess] =
   useState("");
+
+// Add Film: video source ("file" from device or "link" = Bunny fetch) + optional poster
+const [adminNewVideoMode, setAdminNewVideoMode] =
+  useState("file");
+const [adminNewVideoFile, setAdminNewVideoFile] =
+  useState(null);
+const [adminNewVideoUrl, setAdminNewVideoUrl] =
+  useState("");
+const [adminNewPosterFile, setAdminNewPosterFile] =
+  useState(null);
 // ===================================================
 // MOVIE ROTATION
 // ===================================================
@@ -556,6 +571,13 @@ async function createAdminFilm() {
     return;
   }
 
+  const videoUrl = adminNewVideoUrl.trim();
+
+  if (adminNewVideoMode === "link" && videoUrl && !/^https?:\/\/\S+$/i.test(videoUrl)) {
+    setAdminCreateError("Link na video bai dace ba. Ya fara da https://");
+    return;
+  }
+
   try {
     setAdminCreateLoading(true);
     setAdminCreateError("");
@@ -593,9 +615,61 @@ async function createAdminFilm() {
       );
     }
 
-    setAdminCreateSuccess(
-      "✅ An kirkiri film cikin nasara."
-    );
+    const createdFilm = data?.film;
+    const notes = ["✅ An kirkiri film cikin nasara."];
+
+    // Poster (optional)
+    if (createdFilm?.id && adminNewPosterFile) {
+      try {
+        const posterResponse = await fetch(
+          `${API_URL}/api/admin/films/${createdFilm.id}/poster`,
+          {
+            method: "POST",
+            headers: {
+              "Content-Type": adminNewPosterFile.type || "application/octet-stream",
+              Authorization: `Bearer ${token}`,
+            },
+            body: adminNewPosterFile,
+          }
+        );
+        const posterData = await readJson(posterResponse);
+        notes.push(posterResponse.ok ? "🖼️ An saka poster." : `⚠️ Poster: ${posterData?.message || "an kasa saka poster."}`);
+      } catch {
+        notes.push("⚠️ An kasa saka poster. Za ka iya sake gwadawa daga baya.");
+      }
+    }
+
+    // Video: from device (resumable upload in background) or from link (Bunny fetch)
+    if (createdFilm?.id && adminNewVideoMode === "file" && adminNewVideoFile) {
+      startFileUpload({
+        apiUrl: API_URL,
+        getToken: getSessionToken,
+        filmId: createdFilm.id,
+        title: createdFilm.title,
+        file: adminNewVideoFile,
+      });
+      notes.push("⬆️ Upload ya fara. Zai ci gaba ko ka bar wannan shafi — duba ƙasan dama.");
+    } else if (createdFilm?.id && adminNewVideoMode === "link" && videoUrl) {
+      try {
+        await startLinkUpload({
+          apiUrl: API_URL,
+          getToken: getSessionToken,
+          filmId: createdFilm.id,
+          title: createdFilm.title,
+          url: videoUrl,
+        });
+        notes.push("🔗 Ana jawo video daga link… Bunny zai yi encoding bayan haka.");
+      } catch (linkError) {
+        notes.push(`⚠️ Video daga link: ${linkError?.message || "bai yi nasara ba"}. Za ka iya sake gwadawa a Bunny Video Upload.`);
+      }
+    } else {
+      notes.push("Ba a saka video ba tukuna. Je Bunny Video Upload don saka shi.");
+    }
+
+    setAdminCreateSuccess(notes.join(" "));
+    setAdminNewVideoFile(null);
+    setAdminNewVideoUrl("");
+    setAdminNewPosterFile(null);
 
     setAdminNewTitle("");
     setAdminNewDescription("");
@@ -1138,6 +1212,14 @@ const [
     uploadSuccess,
     setUploadSuccess,
   ] = useState("");
+
+  // Bunny page: "file" (device upload) or "link" (Bunny fetch from URL)
+  const [adminVideoMode, setAdminVideoMode] =
+    useState("file");
+  const [adminVideoUrl, setAdminVideoUrl] =
+    useState("");
+  const [uploadJobId, setUploadJobId] =
+    useState(null);
 
   // ===================================================
   // ADMIN TRAILER UPLOAD
@@ -3766,7 +3848,9 @@ const upload =
               completeResponse
             );
 
-          if (!completeResponse.ok) {
+          // Replace uploads into the film's existing Bunny video ID, so a missing
+          // upload-complete route (404) means nothing needs updating.
+          if (!completeResponse.ok && completeResponse.status !== 404) {
             throw new Error(
               completeData?.message ||
                 "Upload ya gama amma an kasa sabunta film a database."
@@ -3834,6 +3918,10 @@ upload.start();
   // ADMIN - UPLOAD VIDEO TO BUNNY
   // ===================================================
 
+  function adminFilmTitle(filmId) {
+    return films.find((film) => Number(film.id) === Number(filmId))?.title || "";
+  }
+
   async function uploadFilmToBunny() {
     const filmId =
       Number(adminFilmId);
@@ -3857,192 +3945,117 @@ upload.start();
       return;
     }
 
+    setUploadError("");
+    setUploadSuccess("");
+    setUploadProgress(0);
+    setUploading(true);
+
+    // Resumable tus upload, managed outside this page so it keeps going
+    // while the admin moves around the app (see uploadManager.js).
+    const jobId = await startFileUpload({
+      apiUrl: API_URL,
+      getToken: getSessionToken,
+      filmId,
+      title: adminFilmTitle(filmId) || adminVideoFile.name,
+      file: adminVideoFile,
+    });
+
+    setUploadJobId(jobId);
+  }
+
+  // ===================================================
+  // ADMIN - VIDEO FROM LINK (Bunny fetch)
+  // ===================================================
+
+  async function fetchFilmFromLink() {
+    const filmId = Number(adminFilmId);
+    const url = adminVideoUrl.trim();
+
+    if (!Number.isInteger(filmId) || filmId <= 0) {
+      setUploadError("Ka zaɓi film da farko.");
+      return;
+    }
+
+    if (!/^https?:\/\/\S+$/i.test(url)) {
+      setUploadError("Ka saka link na video mai kyau (https://...).");
+      return;
+    }
+
+    const run = async (replace) => {
+      const { id } = await startLinkUpload({
+        apiUrl: API_URL,
+        getToken: getSessionToken,
+        filmId,
+        title: adminFilmTitle(filmId) || `Film #${filmId}`,
+        url,
+        replace,
+      });
+      setUploadJobId(id);
+      setUploadSuccess("🔗 Ana jawo video daga link… Bunny zai yi encoding bayan haka.");
+      setAdminVideoUrl("");
+      loadBunnyStatus(filmId);
+    };
+
     try {
       setUploading(true);
-
-      setUploadProgress(0);
-
       setUploadError("");
-      setUploadSuccess("");
-
-      // ===============================================
-      // PREPARE UPLOAD
-      // ===============================================
-
-      const response =
-        await fetch(
-          `${API_URL}/api/admin/bunny/prepare-upload`,
-          {
-            method: "POST",
-
-            headers: {
-              "Content-Type":
-                "application/json",
-
-              Authorization:
-                `Bearer ${getSessionToken()}`,
-            },
-
-            body: JSON.stringify({
-              filmId,
-            }),
-          }
-        );
-
-      const data =
-        await readJson(response);
-
-      if (!response.ok) {
-        throw new Error(
-          data?.message ||
-            "An kasa shirya Bunny upload."
-        );
-      }
-
-      const uploadInfo =
-        data?.upload;
-
-      if (
-        !uploadInfo?.endpoint ||
-        !uploadInfo?.libraryId ||
-        !uploadInfo?.videoId ||
-        !uploadInfo
-          ?.authorizationSignature ||
-        !uploadInfo
-          ?.authorizationExpire
-      ) {
-        throw new Error(
-          "Backend bai dawo da cikakken Bunny upload credentials ba."
-        );
-      }
-
-      // ===============================================
-      // TUS UPLOAD
-      // ===============================================
-
-      const upload =
-        new tus.Upload(
-          adminVideoFile,
-          {
-            endpoint:
-              uploadInfo.endpoint,
-
-            retryDelays: [
-              0,
-              3000,
-              5000,
-              10000,
-              20000,
-            ],
-
-            headers: {
-              AuthorizationSignature:
-                uploadInfo
-                  .authorizationSignature,
-
-              AuthorizationExpire:
-                uploadInfo
-                  .authorizationExpire,
-
-              VideoId:
-                uploadInfo.videoId,
-
-              LibraryId:
-                uploadInfo.libraryId,
-            },
-
-            metadata: {
-              filetype:
-                adminVideoFile.type ||
-                "video/mp4",
-
-              title:
-                adminVideoFile.name,
-            },
-
-            onError(error) {
-              console.error(
-                "BUNNY TUS UPLOAD ERROR:",
-                error
-              );
-
-              setUploading(false);
-
-              setUploadError(
-                error?.message ||
-                  "Upload bai yi nasara ba."
-              );
-            },
-
-            onProgress(
-              bytesUploaded,
-              bytesTotal
-            ) {
-              const percentage =
-                bytesTotal > 0
-                  ? (
-                      (bytesUploaded /
-                        bytesTotal) *
-                      100
-                    ).toFixed(1)
-                  : 0;
-
-              setUploadProgress(
-                Number(
-                  percentage
-                )
-              );
-            },
-
-            onSuccess() {
-              setUploading(false);
-
-              setUploadProgress(
-                100
-              );
-
-              setUploadSuccess(
-                `✅ "${data?.film?.title || adminVideoFile.name}" ya shiga Bunny Stream. Bunny zai fara transcoding.`
-              );
-
-              setAdminVideoFile(
-                null
-              );
-
-              loadBunnyStatus(
-                filmId
-              );
-            },
-          }
-        );
-
-      const previousUploads =
-        await upload.findPreviousUploads();
-
-      if (
-        previousUploads.length >
-        0
-      ) {
-        upload.resumeFromPreviousUpload(
-          previousUploads[0]
-        );
-      }
-
-      upload.start();
+      setUploadSuccess("Ana jawo video daga link…");
+      await run(false);
     } catch (error) {
-      console.error(
-        "ADMIN UPLOAD ERROR:",
-        error
-      );
-
+      if (error?.status === 409 && error?.data?.needsReplace) {
+        const confirmed = window.confirm(
+          `"${adminFilmTitle(filmId)}" yana da video tuni.\n\nKana son maye gurbinsa da video daga wannan link?`
+        );
+        if (confirmed) {
+          try {
+            await run(true);
+          } catch (replaceError) {
+            setUploadSuccess("");
+            setUploadError(replaceError?.message || "An kasa jawo video daga link.");
+          }
+        } else {
+          setUploadSuccess("");
+        }
+      } else {
+        setUploadSuccess("");
+        setUploadError(error?.message || "An kasa jawo video daga link.");
+      }
+    } finally {
       setUploading(false);
-
-      setUploadError(
-        error?.message ||
-          "An samu matsala wajen upload."
-      );
     }
   }
+
+  // Mirror the background upload job into this page's progress UI.
+  useEffect(() => {
+    if (!uploadJobId) return undefined;
+    let announced = false;
+    return subscribeUploads((jobs) => {
+      const job = jobs.find((item) => item.id === uploadJobId);
+      if (!job) {
+        setUploading(false);
+        return;
+      }
+      if (job.kind === "file") {
+        setUploading(["preparing", "uploading", "retrying"].includes(job.status));
+        setUploadProgress(Number(job.progress || 0));
+        if (job.status === "error" || job.status === "paused") {
+          setUploadError(job.message?.replace(/^❌\s*/, "") || "Upload ya tsaya.");
+        } else {
+          setUploadError("");
+        }
+      }
+      if (!announced && ["encoding", "fetching", "ready"].includes(job.status) && (job.kind === "link" || job.progress >= 100)) {
+        announced = true;
+        if (job.kind === "file") {
+          setUploadSuccess(`✅ "${job.title}" ya shiga Bunny Stream. Bunny zai fara transcoding.`);
+          setAdminVideoFile(null);
+        }
+        loadBunnyStatus(job.filmId);
+      }
+      if (job.status === "ready") loadBunnyStatus(job.filmId);
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [uploadJobId]);
 
   // ===================================================
   // ADMIN - OPEN FILM EDITOR
@@ -6981,6 +6994,75 @@ if (page === "adminPasswordResets") {
       />
     </div>
 
+    <div className="admin-upload-field">
+      <label htmlFor="admin-new-poster">🖼️ Poster (optional)</label>
+      <input
+        id="admin-new-poster"
+        type="file"
+        accept="image/jpeg,image/png,image/webp"
+        disabled={adminCreateLoading}
+        onChange={(event) =>
+          setAdminNewPosterFile(event.target.files?.[0] || null)
+        }
+      />
+    </div>
+
+    <div className="admin-upload-field">
+      <label>🎞️ Video</label>
+      <div className="video-source-options">
+        <button
+          type="button"
+          className={adminNewVideoMode === "file" ? "is-selected" : ""}
+          disabled={adminCreateLoading}
+          onClick={() => setAdminNewVideoMode("file")}
+        >
+          📁 Daga waya/kwamfuta
+          <small>Upload file kai tsaye</small>
+        </button>
+        <button
+          type="button"
+          className={adminNewVideoMode === "link" ? "is-selected" : ""}
+          disabled={adminCreateLoading}
+          onClick={() => setAdminNewVideoMode("link")}
+        >
+          🔗 Daga link
+          <small>Bunny zai jawo video</small>
+        </button>
+      </div>
+
+      {adminNewVideoMode === "file" ? (
+        <>
+          <input
+            type="file"
+            accept="video/*,.mp4,.mkv,.mov,.avi"
+            disabled={adminCreateLoading}
+            onChange={(event) =>
+              setAdminNewVideoFile(event.target.files?.[0] || null)
+            }
+          />
+          <p className="video-source-hint">
+            {adminNewVideoFile
+              ? `📄 ${adminNewVideoFile.name} · ${formatFileSize(adminNewVideoFile.size)}`
+              : "Upload zai ci gaba ko ka fita daga wannan shafi. Idan network ya katse, zai ci gaba da kansa."}
+          </p>
+        </>
+      ) : (
+        <>
+          <input
+            type="url"
+            inputMode="url"
+            value={adminNewVideoUrl}
+            placeholder="https://.../film.mp4"
+            disabled={adminCreateLoading}
+            onChange={(event) => setAdminNewVideoUrl(event.target.value)}
+          />
+          <p className="video-source-hint">
+            Saka link na video kai tsaye (.mp4). Bunny zai sauke shi da kansa — ba sai ka jira ba.
+          </p>
+        </>
+      )}
+    </div>
+
     <label
       style={{
         display: "flex",
@@ -7627,6 +7709,57 @@ if (page === "adminPasswordResets") {
                 </div>
               )}
 
+              <div className="video-source-options">
+                <button
+                  type="button"
+                  className={adminVideoMode === "file" ? "is-selected" : ""}
+                  disabled={uploading}
+                  onClick={() => {
+                    setAdminVideoMode("file");
+                    setUploadError("");
+                  }}
+                >
+                  📁 Daga waya/kwamfuta
+                  <small>Upload file kai tsaye</small>
+                </button>
+                <button
+                  type="button"
+                  className={adminVideoMode === "link" ? "is-selected" : ""}
+                  disabled={uploading}
+                  onClick={() => {
+                    setAdminVideoMode("link");
+                    setUploadError("");
+                  }}
+                >
+                  🔗 Daga link
+                  <small>Bunny zai jawo video</small>
+                </button>
+              </div>
+
+              {adminVideoMode === "link" && (
+                <div className="admin-upload-field">
+                  <label htmlFor="admin-video-url">
+                    🔗 Link na video
+                  </label>
+                  <input
+                    id="admin-video-url"
+                    type="url"
+                    inputMode="url"
+                    value={adminVideoUrl}
+                    placeholder="https://.../film.mp4"
+                    disabled={uploading}
+                    onChange={(event) => {
+                      setAdminVideoUrl(event.target.value);
+                      setUploadError("");
+                    }}
+                  />
+                  <p className="video-source-hint">
+                    Saka link na video kai tsaye (.mp4). Bunny zai sauke shi da kansa.
+                  </p>
+                </div>
+              )}
+
+              {adminVideoMode === "file" && (
               <div className="admin-upload-field">
                 <label htmlFor="admin-video">
                   📁 Select Video
@@ -7664,9 +7797,13 @@ if (page === "adminPasswordResets") {
                     );
                   }}
                 />
+                <p className="video-source-hint">
+                  Upload zai ci gaba ko ka fita daga wannan shafi. Idan network ya katse, zai ci gaba da kansa.
+                </p>
               </div>
+              )}
 
-              {adminVideoFile && (
+              {adminVideoMode === "file" && adminVideoFile && (
                 <div className="admin-file-info">
                   <strong>
                     📄{" "}
@@ -7738,7 +7875,22 @@ if (page === "adminPasswordResets") {
               )}
 
               <div className="details-actions">
-                {!bunnyStatus
+                {adminVideoMode === "link" ? (
+                  <button
+                    type="button"
+                    className="buy-now-button"
+                    disabled={
+                      uploading ||
+                      !adminFilmId ||
+                      !adminVideoUrl.trim()
+                    }
+                    onClick={fetchFilmFromLink}
+                  >
+                    {uploading
+                      ? "🔗 Ana jawo video daga link…"
+                      : "🔗 Jawo video daga link"}
+                  </button>
+                ) : !bunnyStatus
                   ?.connected ? (
                   <button
                     type="button"

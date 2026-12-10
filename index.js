@@ -7,6 +7,7 @@ import { registerPaymentSettings } from "./handlers/paymentSettings.js";
 import { registerCategories } from "./handlers/categories.js";
 import { registerHouseAds } from "./handlers/houseAds.js";
 import { registerFilmComments } from "./handlers/filmComments.js";
+import { registerFilmFromLink } from "./handlers/filmFromLink.js";
 import { flutterwaveReady, isFlutterwaveReference, registerFlutterwave, verifyFlutterwaveFilmByReference } from "./handlers/flutterwave.js";
 import { validPaystackWebhook } from "./handlers/paymentWebhookSignatures.js";
 ﻿import { registerAdminTransactions } from "./handlers/adminTransactions.js";
@@ -1545,6 +1546,9 @@ registerManualPayments({
 
 // Admin-managed film categories (home screen chips).
 registerCategories({ app, prisma, requireAdmin });
+
+// Film video "Daga link": Bunny Stream fetches the video from a URL; plus poster upload.
+registerFilmFromLink({ app, prisma, requireAdmin, bot, adminChatId: ADMIN_ID });
 
 const getSavedProvider = registerPaymentSettings({
   app, prisma, requireAdmin,

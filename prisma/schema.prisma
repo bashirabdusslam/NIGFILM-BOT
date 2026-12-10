@@ -549,9 +549,12 @@ model FilmComment {
   filmId     Int
   userId     Int
   authorName String   @default("")
-  body       String
-  createdAt  DateTime @default(now())
+  body        String
+  parentId    Int?
+  replyToName String   @default("")
+  createdAt   DateTime @default(now())
 
   @@index([filmId, id])
   @@index([userId])
+  @@index([parentId])
 }

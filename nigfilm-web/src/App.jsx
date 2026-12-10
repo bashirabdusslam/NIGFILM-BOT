@@ -749,6 +749,12 @@ useEffect(() => {
   CapacitorApp.addListener("backButton", () => {
     const { page: currentPage, language: lang, user: currentUser, publicPage: currentPublic } = backStateRef.current;
 
+    // An open bottom sheet (e.g. Comments) closes first.
+    if (typeof window.__nfCloseSheet === "function") {
+      window.__nfCloseSheet();
+      return;
+    }
+
     if (!currentUser && currentPublic && currentPublic !== "landing") {
       setAuthError("");
       setPublicPage("landing");

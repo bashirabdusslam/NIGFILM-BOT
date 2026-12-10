@@ -34,6 +34,8 @@ export function registerFilmComments({ app, prisma, requireWebUser }) {
         "userId" INTEGER NOT NULL,
         "authorName" TEXT NOT NULL DEFAULT '',
         "body" TEXT NOT NULL,
+        "parentId" INTEGER,
+        "replyToName" TEXT NOT NULL DEFAULT '',
         "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
         CONSTRAINT "FilmComment_pkey" PRIMARY KEY ("id")
       )`);
@@ -42,6 +44,11 @@ export function registerFilmComments({ app, prisma, requireWebUser }) {
       );
       await prisma.$executeRawUnsafe(
         `CREATE INDEX IF NOT EXISTS "FilmComment_userId_idx" ON "FilmComment"("userId")`
+      );
+      await prisma.$executeRawUnsafe(`ALTER TABLE "FilmComment" ADD COLUMN IF NOT EXISTS "parentId" INTEGER`);
+      await prisma.$executeRawUnsafe(`ALTER TABLE "FilmComment" ADD COLUMN IF NOT EXISTS "replyToName" TEXT NOT NULL DEFAULT ''`);
+      await prisma.$executeRawUnsafe(
+        `CREATE INDEX IF NOT EXISTS "FilmComment_parentId_idx" ON "FilmComment"("parentId")`
       );
     })().catch((error) => {
       ready = null;
@@ -77,28 +84,46 @@ export function registerFilmComments({ app, prisma, requireWebUser }) {
     if (!filmId) return res.status(400).json({ success: false, message: "ID na film bai dace ba." });
     await ensureTable();
     const before = positiveId(req.query.before);
+    // Top-level comments, newest first, one page at a time.
     const rows = before
       ? await prisma.$queryRaw`
           SELECT "id", "userId", "authorName", "body", "createdAt" FROM "FilmComment"
-          WHERE "filmId" = ${filmId} AND "id" < ${before} ORDER BY "id" DESC LIMIT ${PAGE + 1}`
+          WHERE "filmId" = ${filmId} AND "parentId" IS NULL AND "id" < ${before}
+          ORDER BY "id" DESC LIMIT ${PAGE + 1}`
       : await prisma.$queryRaw`
           SELECT "id", "userId", "authorName", "body", "createdAt" FROM "FilmComment"
-          WHERE "filmId" = ${filmId} ORDER BY "id" DESC LIMIT ${PAGE + 1}`;
+          WHERE "filmId" = ${filmId} AND "parentId" IS NULL
+          ORDER BY "id" DESC LIMIT ${PAGE + 1}`;
+    const page = rows.slice(0, PAGE);
+    const ids = page.map((row) => row.id);
+    // Replies for this page, oldest first (a conversation reads top-down).
+    const replies = ids.length
+      ? await prisma.$queryRawUnsafe(
+          `SELECT "id", "userId", "authorName", "body", "parentId", "replyToName", "createdAt"
+           FROM "FilmComment" WHERE "parentId" = ANY($1::int[]) ORDER BY "id" ASC LIMIT 1000`,
+          ids
+        )
+      : [];
     const countRows = await prisma.$queryRaw`
       SELECT COUNT(*)::int AS "count" FROM "FilmComment" WHERE "filmId" = ${filmId}`;
     const viewer = req.webUser;
     const isAdmin = viewer?.role === "ADMIN";
+    const shape = (row) => ({
+      id: row.id,
+      authorName: row.authorName || "Mai kallo",
+      body: row.body,
+      replyToName: row.replyToName || "",
+      createdAt: row.createdAt,
+      mine: Boolean(viewer && viewer.id === row.userId),
+      canDelete: Boolean(viewer && (isAdmin || viewer.id === row.userId)),
+    });
     return res.json({
       success: true,
       total: Number(countRows?.[0]?.count || 0),
       hasMore: rows.length > PAGE,
-      comments: rows.slice(0, PAGE).map((row) => ({
-        id: row.id,
-        authorName: row.authorName || "Mai kallo",
-        body: row.body,
-        createdAt: row.createdAt,
-        mine: Boolean(viewer && viewer.id === row.userId),
-        canDelete: Boolean(viewer && (isAdmin || viewer.id === row.userId)),
+      comments: page.map((row) => ({
+        ...shape(row),
+        replies: replies.filter((r) => r.parentId === row.id).map(shape),
       })),
     });
   }));
@@ -118,15 +143,28 @@ export function registerFilmComments({ app, prisma, requireWebUser }) {
     await ensureTable();
     if (lastPost.size > 10000) lastPost.clear();
     lastPost.set(user.id, now);
+    // A reply always hangs under the top-level comment (one level deep);
+    // replying to a reply keeps the thread and tags that person's name.
+    let parentId = null;
+    let replyToName = "";
+    const replyTo = positiveId(req.body?.replyTo);
+    if (replyTo) {
+      const target = (await prisma.$queryRaw`
+        SELECT "id", "parentId", "authorName" FROM "FilmComment"
+        WHERE "id" = ${replyTo} AND "filmId" = ${filmId}`)[0];
+      if (!target) return res.status(404).json({ success: false, message: "Comment ɗin da kake amsawa ya goge." });
+      parentId = target.parentId || target.id;
+      replyToName = target.authorName || "";
+    }
     const authorName = shortName(user.fullName);
     const rows = await prisma.$queryRaw`
-      INSERT INTO "FilmComment" ("filmId", "userId", "authorName", "body")
-      VALUES (${filmId}, ${user.id}, ${authorName}, ${body})
-      RETURNING "id", "authorName", "body", "createdAt"`;
+      INSERT INTO "FilmComment" ("filmId", "userId", "authorName", "body", "parentId", "replyToName")
+      VALUES (${filmId}, ${user.id}, ${authorName}, ${body}, ${parentId}, ${replyToName})
+      RETURNING "id", "authorName", "body", "parentId", "replyToName", "createdAt"`;
     const row = rows[0];
     return res.json({
       success: true,
-      comment: { ...row, mine: true, canDelete: true },
+      comment: { ...row, mine: true, canDelete: true, replies: [] },
     });
   }));
 
@@ -139,6 +177,7 @@ export function registerFilmComments({ app, prisma, requireWebUser }) {
       ? await prisma.$executeRaw`DELETE FROM "FilmComment" WHERE "id" = ${commentId}`
       : await prisma.$executeRaw`DELETE FROM "FilmComment" WHERE "id" = ${commentId} AND "userId" = ${user.id}`;
     if (!deleted) return res.status(404).json({ success: false, message: "Ba a sami comment ɗin ba." });
+    await prisma.$executeRaw`DELETE FROM "FilmComment" WHERE "parentId" = ${commentId}`;
     return res.json({ success: true });
   }));
 }

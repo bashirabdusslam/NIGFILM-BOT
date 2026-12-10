@@ -557,4 +557,5 @@ model FilmComment {
   @@index([filmId, id])
   @@index([userId])
   @@index([parentId])
+  @@map("NfFilmComment")
 }

@@ -62,7 +62,7 @@ export function registerFilmComments({ app, prisma, requireWebUser }) {
     try {
       return await handler(req, res);
     } catch (error) {
-      console.error(`${label} ERROR:`, error?.code || error?.name);
+      console.error(`${label} ERROR:`, error?.code || error?.name, String(error?.meta?.message || error?.message || "").slice(-400));
       return res.status(500).json({ success: false, message: "An samu matsala wajen comments." });
     }
   };

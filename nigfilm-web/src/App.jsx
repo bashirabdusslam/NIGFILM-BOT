@@ -11,6 +11,7 @@ import "./App.css";
 import { Icon } from "./Icons";
 import AdminCategories from "./AdminCategories";
 import AdminAds from "./AdminAds";
+import FilmComments from "./FilmComments";
 import { DEFAULT_CATEGORIES, categoryIconName, filmMatchesCategory, normalizeCategories } from "./categories";
 
 // =====================================================
@@ -5722,6 +5723,15 @@ function requireAuth(mode = "login") {
                       : "Buy the movie, use Premium, or watch 5 ads to unlock it."}
             </div>
           </section>
+
+          <FilmComments
+            apiUrl={API_URL}
+            filmId={selectedFilm.id}
+            token={user ? getSessionToken() : ""}
+            loggedIn={Boolean(user)}
+            language={language}
+            onLogin={() => requireAuth("login")}
+          />
 
           {relatedMovies.length > 0 && (
             <section

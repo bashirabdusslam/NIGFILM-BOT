@@ -1,0 +1,144 @@
+// ======================================================
+// NIGFILM FILM COMMENTS (ra'ayoyin masu kallo)
+// ======================================================
+// Anyone can read a film's comments. Only a signed-in web/app user can
+// post. A user can delete their own comment; an ADMIN can delete any.
+// The table is created here (raw SQL) as well as in the Prisma migration,
+// so it works even if the host does not run `prisma migrate deploy`.
+
+const MAX_LEN = 500;
+const PAGE = 20;
+
+const cleanText = (value) =>
+  String(value ?? "")
+    .replace(/\r\n?/g, "\n")
+    .replace(/[^\S\n]+/g, " ")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim()
+    .slice(0, MAX_LEN);
+
+const shortName = (fullName) => {
+  const parts = String(fullName || "").trim().split(/\s+/).filter(Boolean);
+  if (!parts.length) return "Mai kallo";
+  const first = parts[0].slice(0, 24);
+  return parts[1] ? `${first} ${parts[1][0].toUpperCase()}.` : first;
+};
+
+export function registerFilmComments({ app, prisma, requireWebUser }) {
+  let ready = null;
+  const ensureTable = () => {
+    ready ||= (async () => {
+      await prisma.$executeRawUnsafe(`CREATE TABLE IF NOT EXISTS "FilmComment" (
+        "id" SERIAL NOT NULL,
+        "filmId" INTEGER NOT NULL,
+        "userId" INTEGER NOT NULL,
+        "authorName" TEXT NOT NULL DEFAULT '',
+        "body" TEXT NOT NULL,
+        "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        CONSTRAINT "FilmComment_pkey" PRIMARY KEY ("id")
+      )`);
+      await prisma.$executeRawUnsafe(
+        `CREATE INDEX IF NOT EXISTS "FilmComment_filmId_id_idx" ON "FilmComment"("filmId", "id")`
+      );
+      await prisma.$executeRawUnsafe(
+        `CREATE INDEX IF NOT EXISTS "FilmComment_userId_idx" ON "FilmComment"("userId")`
+      );
+    })().catch((error) => {
+      ready = null;
+      throw error;
+    });
+    return ready;
+  };
+
+  const route = (label, handler) => async (req, res) => {
+    res.set("Cache-Control", "no-store");
+    try {
+      return await handler(req, res);
+    } catch (error) {
+      console.error(`${label} ERROR:`, error?.code || error?.name);
+      return res.status(500).json({ success: false, message: "An samu matsala wajen comments." });
+    }
+  };
+
+  const positiveId = (value) => {
+    const n = Number(value);
+    return Number.isSafeInteger(n) && n > 0 && n <= 2147483647 ? n : null;
+  };
+
+  // Optional sign-in: lets the list mark the viewer's own comments.
+  const optionalUser = (req, res, next) =>
+    req.headers.authorization ? requireWebUser(req, res, next) : next();
+
+  // Simple flood guard: one comment per user every 15 seconds.
+  const lastPost = new Map();
+
+  app.get("/api/films/:id/comments", optionalUser, route("FILM COMMENTS LIST", async (req, res) => {
+    const filmId = positiveId(req.params.id);
+    if (!filmId) return res.status(400).json({ success: false, message: "ID na film bai dace ba." });
+    await ensureTable();
+    const before = positiveId(req.query.before);
+    const rows = before
+      ? await prisma.$queryRaw`
+          SELECT "id", "userId", "authorName", "body", "createdAt" FROM "FilmComment"
+          WHERE "filmId" = ${filmId} AND "id" < ${before} ORDER BY "id" DESC LIMIT ${PAGE + 1}`
+      : await prisma.$queryRaw`
+          SELECT "id", "userId", "authorName", "body", "createdAt" FROM "FilmComment"
+          WHERE "filmId" = ${filmId} ORDER BY "id" DESC LIMIT ${PAGE + 1}`;
+    const countRows = await prisma.$queryRaw`
+      SELECT COUNT(*)::int AS "count" FROM "FilmComment" WHERE "filmId" = ${filmId}`;
+    const viewer = req.webUser;
+    const isAdmin = viewer?.role === "ADMIN";
+    return res.json({
+      success: true,
+      total: Number(countRows?.[0]?.count || 0),
+      hasMore: rows.length > PAGE,
+      comments: rows.slice(0, PAGE).map((row) => ({
+        id: row.id,
+        authorName: row.authorName || "Mai kallo",
+        body: row.body,
+        createdAt: row.createdAt,
+        mine: Boolean(viewer && viewer.id === row.userId),
+        canDelete: Boolean(viewer && (isAdmin || viewer.id === row.userId)),
+      })),
+    });
+  }));
+
+  app.post("/api/films/:id/comments", requireWebUser, route("FILM COMMENT POST", async (req, res) => {
+    const filmId = positiveId(req.params.id);
+    if (!filmId) return res.status(400).json({ success: false, message: "ID na film bai dace ba." });
+    const body = cleanText(req.body?.body);
+    if (body.length < 2) return res.status(400).json({ success: false, message: "Rubuta ra'ayinka tukuna." });
+    const user = req.webUser;
+    const now = Date.now();
+    if (now - (lastPost.get(user.id) || 0) < 15_000) {
+      return res.status(429).json({ success: false, message: "Ka jira 'yan daƙiƙu kafin ka sake turawa." });
+    }
+    const film = await prisma.film.findUnique({ where: { id: filmId }, select: { id: true } });
+    if (!film) return res.status(404).json({ success: false, message: "Ba a sami film ɗin ba." });
+    await ensureTable();
+    if (lastPost.size > 10000) lastPost.clear();
+    lastPost.set(user.id, now);
+    const authorName = shortName(user.fullName);
+    const rows = await prisma.$queryRaw`
+      INSERT INTO "FilmComment" ("filmId", "userId", "authorName", "body")
+      VALUES (${filmId}, ${user.id}, ${authorName}, ${body})
+      RETURNING "id", "authorName", "body", "createdAt"`;
+    const row = rows[0];
+    return res.json({
+      success: true,
+      comment: { ...row, mine: true, canDelete: true },
+    });
+  }));
+
+  app.delete("/api/films/:id/comments/:commentId", requireWebUser, route("FILM COMMENT DELETE", async (req, res) => {
+    const commentId = positiveId(req.params.commentId);
+    if (!commentId) return res.status(400).json({ success: false, message: "ID na comment bai dace ba." });
+    await ensureTable();
+    const user = req.webUser;
+    const deleted = user.role === "ADMIN"
+      ? await prisma.$executeRaw`DELETE FROM "FilmComment" WHERE "id" = ${commentId}`
+      : await prisma.$executeRaw`DELETE FROM "FilmComment" WHERE "id" = ${commentId} AND "userId" = ${user.id}`;
+    if (!deleted) return res.status(404).json({ success: false, message: "Ba a sami comment ɗin ba." });
+    return res.json({ success: true });
+  }));
+}

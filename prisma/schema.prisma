@@ -542,3 +542,16 @@ model HouseAd {
 
   @@index([enabled])
 }
+
+// Viewers' comments under each film (raw SQL in handlers/filmComments.js).
+model FilmComment {
+  id         Int      @id @default(autoincrement())
+  filmId     Int
+  userId     Int
+  authorName String   @default("")
+  body       String
+  createdAt  DateTime @default(now())
+
+  @@index([filmId, id])
+  @@index([userId])
+}

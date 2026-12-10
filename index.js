@@ -6,6 +6,7 @@ import { findPasswordResetUser, requestPasswordReset } from "./handlers/password
 import { registerPaymentSettings } from "./handlers/paymentSettings.js";
 import { registerCategories } from "./handlers/categories.js";
 import { registerHouseAds } from "./handlers/houseAds.js";
+import { registerFilmComments } from "./handlers/filmComments.js";
 import { flutterwaveReady, isFlutterwaveReference, registerFlutterwave, verifyFlutterwaveFilmByReference } from "./handlers/flutterwave.js";
 import { validPaystackWebhook } from "./handlers/paymentWebhookSignatures.js";
 ﻿import { registerAdminTransactions } from "./handlers/adminTransactions.js";
@@ -157,6 +158,9 @@ registerBunnyFilmHandler();
 
 // Admin ad settings (AdMob on/off, interval, source mode) + house ads ("My Ads").
 const adControls = registerHouseAds({ app, prisma, requireAdmin });
+
+// Film comments (ra'ayoyin masu kallo) under each film.
+registerFilmComments({ app, prisma, requireWebUser });
 
 // Android in-app update notice + app ad settings. Set ANDROID_LATEST_VERSION_CODE after each Play release;
 // ANDROID_MIN_VERSION_CODE forces the update for builds older than it.

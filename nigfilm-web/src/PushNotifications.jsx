@@ -20,16 +20,31 @@ async function request(apiUrl,session,path,body) {
   return data;
 }
 
-const firstPromptKey = "nigfilm_android_push_permission_asked";
+// v2: the old key was saved before the dialog could show, so on many
+// phones the first-launch dialog never appeared. Ask again once.
+const firstPromptKey = "nigfilm_android_push_permission_asked_v2";
 let permissionCheck;
+const wait = ms => new Promise(resolve => setTimeout(resolve,ms));
+async function whenVisible() {
+  // Android ignores the permission dialog while the splash screen is still
+  // up or the app is in the background, so wait until the app is on screen.
+  if (document.visibilityState !== "visible") {
+    await new Promise(resolve => {
+      const on = () => {if (document.visibilityState === "visible") {document.removeEventListener("visibilitychange",on);resolve();}};
+      document.addEventListener("visibilitychange",on);
+    });
+  }
+  await wait(1200);
+}
 function firstLaunchPermission() {
   if (!permissionCheck) permissionCheck = (async () => {
     const state = await PushNotifications.checkPermissions();
-    if (state.receive.startsWith("prompt") && !localStorage.getItem(firstPromptKey)) {
-      localStorage.setItem(firstPromptKey,"1");
-      return PushNotifications.requestPermissions();
-    }
-    return state;
+    if (!state.receive.startsWith("prompt") || localStorage.getItem(firstPromptKey)) return state;
+    await whenVisible();
+    const result = await PushNotifications.requestPermissions();
+    // Only remember once the user really answered (Allow / Don't allow).
+    if (!result.receive.startsWith("prompt")) localStorage.setItem(firstPromptKey,"1");
+    return result;
   })().finally(() => {permissionCheck = null;});
   return permissionCheck;
 }
@@ -108,8 +123,8 @@ export function useAndroidPush(apiUrl,session) {
   const supported = isAndroid() && String(import.meta.env.VITE_DISABLE_PUSH || "") !== "true";
   const currentSession = () => localStorage.getItem(sessionKey) === session;
   useEffect(() => {
-    if (supported && !session) void firstLaunchPermission().catch(() => {});
-  },[supported,session]);
+    if (supported) void firstLaunchPermission().catch(() => {});
+  },[supported]);
 
   useEffect(() => {
     if (!supported || !session) return;

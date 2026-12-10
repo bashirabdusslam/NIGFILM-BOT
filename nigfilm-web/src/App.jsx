@@ -332,13 +332,20 @@ const [adminPosterSaving, setAdminPosterSaving] = useState(false);
 
 // Sends a poster image for a film; returns { ok, message, film }.
 async function uploadFilmPoster(filmId, file) {
+  // Read the image first so an unreadable file gives a clear message instead of "Failed to fetch".
+  let bytes;
+  try {
+    bytes = await file.arrayBuffer();
+  } catch {
+    return { ok: false, message: "Ba a iya karanta hoton ba. Sake zaɓar poster ɗin.", film: null };
+  }
   const response = await fetch(`${API_URL}/api/admin/films/${filmId}/poster`, {
     method: "POST",
     headers: {
       "Content-Type": file.type || "application/octet-stream",
       Authorization: `Bearer ${getSessionToken()}`,
     },
-    body: file,
+    body: bytes,
   });
   const data = await readJson(response);
   const film = data?.film

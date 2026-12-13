@@ -555,6 +555,28 @@ function hashSessionToken(token) {
     .digest("hex");
 }
 
+// Admin account(s) da ba za a taba fitar da su daga wasu na'urori ba.
+const PROTECTED_ADMIN_PHONES = new Set(["08100704760", "+2348100704760", "2348100704760"]);
+
+function isGuestPhone(phone) {
+  return String(phone || "").toLowerCase().startsWith("guest-");
+}
+
+function isGuestWebUser(user) {
+  return Boolean(user) && isGuestPhone(user.phone);
+}
+
+function publicWebUser(user) {
+  return {
+    id: user.id,
+    fullName: user.fullName,
+    phone: user.phone,
+    role: user.role,
+    mustChangePassword: Boolean(user.mustChangePassword),
+    isGuest: isGuestWebUser(user),
+  };
+}
+
 async function createWebSession(webUserId) {
   const userId = Number(webUserId);
 
@@ -576,13 +598,22 @@ async function createWebSession(webUserId) {
       30 * 24 * 60 * 60 * 1000
   );
 
+  const owner = await prisma.webUser.findUnique({
+    where: { id: userId },
+    select: { role: true, phone: true },
+  });
+
+  // Account daya, waya daya: sabon login yana fitar da tsoffin sessions.
+  // Admin ba a taba shi ba, don kada ya rasa damar shiga.
+  const keepOtherSessions =
+    !owner ||
+    owner.role === "ADMIN" ||
+    PROTECTED_ADMIN_PHONES.has(String(owner.phone || ""));
+
   await prisma.webSession.deleteMany({
-    where: {
-      webUserId: userId,
-      expiresAt: {
-        lt: new Date(),
-      },
-    },
+    where: keepOtherSessions
+      ? { webUserId: userId, expiresAt: { lt: new Date() } }
+      : { webUserId: userId },
   });
 
   await prisma.webSession.create({
@@ -598,6 +629,137 @@ async function createWebSession(webUserId) {
     expiresAt,
   };
 }
+
+// ======================================================
+// GUEST USERS (kallo/siyayya ba tare da account ba)
+// ======================================================
+
+async function findGuestFromToken(token) {
+  const raw = String(token || "").trim();
+  if (!raw) return null;
+  const session = await prisma.webSession.findUnique({
+    where: { tokenHash: hashSessionToken(raw) },
+    include: { user: true },
+  });
+  if (!session || session.expiresAt < new Date()) return null;
+  return isGuestWebUser(session.user) ? session.user : null;
+}
+
+// Hada siyayyar guest zuwa account na gaske, sannan a goge guest din.
+async function mergeGuestIntoUser(guestId, userId) {
+  const fromId = Number(guestId);
+  const toId = Number(userId);
+  if (!fromId || !toId || fromId === toId) return { merged: false };
+
+  return prisma.$transaction(async (tx) => {
+    const guest = await tx.webUser.findUnique({ where: { id: fromId } });
+    if (!isGuestWebUser(guest)) return { merged: false };
+
+    // WebPurchase da AdMovieUnlock suna da @@unique([webUserId, filmId])
+    for (const model of ["webPurchase", "adMovieUnlock"]) {
+      const owned = await tx[model].findMany({
+        where: { webUserId: toId },
+        select: { filmId: true },
+      });
+      const ownedFilms = owned.map((row) => row.filmId);
+      if (ownedFilms.length) {
+        await tx[model].deleteMany({
+          where: { webUserId: fromId, filmId: { in: ownedFilms } },
+        });
+      }
+      await tx[model].updateMany({
+        where: { webUserId: fromId },
+        data: { webUserId: toId },
+      });
+    }
+
+    for (const model of [
+      "webOrder",
+      "premiumSubscription",
+      "premiumOrder",
+      "adRewardAttempt",
+      "pushDevice",
+      "billstackPayment",
+      "manualAccessRequest",
+    ]) {
+      if (tx[model]?.updateMany) {
+        await tx[model].updateMany({
+          where: { webUserId: fromId },
+          data: { webUserId: toId },
+        });
+      }
+    }
+
+    await tx.passwordReset.deleteMany({ where: { webUserId: fromId } });
+    await tx.webSession.deleteMany({ where: { webUserId: fromId } });
+    await tx.webUser.delete({ where: { id: fromId } });
+    return { merged: true };
+  }, { timeout: 20000 });
+}
+
+async function mergeGuestFromRequest(req, userId) {
+  try {
+    const guest = await findGuestFromToken(req.body?.guestToken);
+    if (!guest) return false;
+    const result = await mergeGuestIntoUser(guest.id, userId);
+    if (result.merged) console.log("GUEST MERGED:", guest.id, "->", userId);
+    return result.merged;
+  } catch (error) {
+    console.error("GUEST MERGE ERROR:", error);
+    return false;
+  }
+}
+
+const guestCreateHits = new Map();
+
+app.post("/api/auth/guest", async (req, res) => {
+  try {
+    const deviceId = String(req.body?.deviceId || "").trim();
+    if (!/^[A-Za-z0-9_-]{16,80}$/.test(deviceId)) {
+      return res.status(400).json({ success: false, message: "Device ID bai dace ba." });
+    }
+
+    const ip = String(req.headers["x-forwarded-for"] || req.ip || "").split(",")[0].trim();
+    const now = Date.now();
+    const hits = (guestCreateHits.get(ip) || []).filter((t) => now - t < 60 * 60 * 1000);
+    if (hits.length >= 30) {
+      return res.status(429).json({ success: false, message: "An yi yawa. Ka jira kadan." });
+    }
+    hits.push(now);
+    guestCreateHits.set(ip, hits);
+    if (guestCreateHits.size > 5000) guestCreateHits.clear();
+
+    const phone = `guest-${deviceId}`;
+    let user = await prisma.webUser.findUnique({ where: { phone } });
+    if (!user) {
+      user = await prisma.webUser.create({
+        data: {
+          fullName: "Bako",
+          phone,
+          // Babu password: wannan hash ba zai taba dacewa da kowane password ba.
+          passwordHash: `GUEST-NO-PASSWORD-${crypto.randomBytes(24).toString("hex")}`,
+        },
+      });
+      console.log("GUEST USER CREATED:", user.id);
+    }
+
+    const session = await createWebSession(user.id);
+    return res.status(200).json({
+      success: true,
+      user: publicWebUser(user),
+      session: { token: session.token, expiresAt: session.expiresAt },
+    });
+  } catch (error) {
+    console.error("GUEST CREATE ERROR:", error);
+    return res.status(500).json({ success: false, message: "An kasa bude app a matsayin bako." });
+  }
+});
+
+// Duba ko session yana aiki (app yana amfani da shi don sanin an shiga a wata waya).
+app.get("/api/auth/session", (req, res, next) => requireWebUser(req, res, next), (req, res) => {
+  return res.status(200).json({ success: true, user: publicWebUser(req.webUser) });
+});
+
 // ======================================================
 // REGISTER
 // ======================================================
@@ -642,6 +804,13 @@ app.post(
           success: false,
           message:
             "Ka saka cikakken suna.",
+        });
+      }
+
+      if (isGuestPhone(phone)) {
+        return res.status(400).json({
+          success: false,
+          message: "Phone number bai dace ba.",
         });
       }
 
@@ -717,6 +886,9 @@ app.post(
           user.id
         );
 
+      const guestMerged =
+        await mergeGuestFromRequest(req, user.id);
+
       console.log(
         "✅ WEB USER REGISTERED:",
         user.id
@@ -732,7 +904,9 @@ app.post(
         message:
           "Account an ƙirƙira cikin nasara.",
 
-        user,
+        user: { ...user, isGuest: false },
+
+        guestMerged,
 
         session: {
           token:
@@ -797,7 +971,7 @@ app.post(
           },
         });
 
-      if (!user) {
+      if (!user || isGuestWebUser(user)) {
         return res.status(401).json({
           success: false,
           message:
@@ -832,6 +1006,9 @@ app.post(
           user.id
         );
 
+      const guestMerged =
+        await mergeGuestFromRequest(req, user.id);
+
       console.log(
         "✅ WEB USER LOGIN:",
         user.id,
@@ -855,7 +1032,9 @@ app.post(
   role: user.role,
   mustChangePassword:
     user.mustChangePassword,
+  isGuest: false,
 },
+        guestMerged,
 
         session: {
           token:

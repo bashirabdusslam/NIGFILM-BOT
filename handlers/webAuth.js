@@ -98,16 +98,24 @@ export default function registerWebAuthHandlers(
         30 * 24 * 60 * 60 * 1000
     );
 
-    await prisma.webSession.deleteMany({
-      where: {
-        webUserId: userId,
-        expiresAt: {
-          lt: new Date(),
-        },
-      },
-    });
+    // Account daya, waya daya: sabon login yana fitar da tsoffin sessions.
+  // Admin (08100704760) ba a taba shi ba.
+  const sessionOwner = await prisma.webUser.findUnique({
+    where: { id: userId },
+    select: { role: true, phone: true },
+  });
+  const keepOtherSessions =
+    !sessionOwner ||
+    sessionOwner.role === "ADMIN" ||
+    ["08100704760", "+2348100704760", "2348100704760"].includes(String(sessionOwner.phone || ""));
 
-    await prisma.webSession.create({
+  await prisma.webSession.deleteMany({
+    where: keepOtherSessions
+      ? { webUserId: userId, expiresAt: { lt: new Date() } }
+      : { webUserId: userId },
+  });
+
+  await prisma.webSession.create({
       data: {
         webUserId: userId,
         tokenHash,

@@ -27,6 +27,26 @@ setUploadConfig({
   apiUrl: API_URL,
   getToken: () => localStorage.getItem("nigfilm_session_token") || "",
 });
+// Guest (bako): na'urar tana da ID na boye. Idan an goge app, ID din yana gogewa.
+function isNativeApp() {
+  return Boolean(window.Capacitor?.isNativePlatform?.());
+}
+
+function getGuestDeviceId() {
+  let id = localStorage.getItem("nigfilm_device_id") || "";
+  if (!/^[A-Za-z0-9_-]{16,80}$/.test(id)) {
+    const bytes = new Uint8Array(16);
+    (globalThis.crypto || window.crypto).getRandomValues(bytes);
+    id = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+    localStorage.setItem("nigfilm_device_id", id);
+  }
+  return id;
+}
+
+function isGuestAccount(account) {
+  return Boolean(account?.isGuest) || String(account?.phone || "").toLowerCase().startsWith("guest-");
+}
+
 const BUNNY_LIBRARY_ID =
   import.meta.env.VITE_BUNNY_LIBRARY_ID ||
   "726332";
@@ -244,6 +264,16 @@ function App() {
 
   const [authError, setAuthError] =
     useState("");
+
+  const isGuest = isGuestAccount(user);
+
+  const [guestAuthOpen, setGuestAuthOpen] =
+    useState(false);
+
+  const [guestBannerHidden, setGuestBannerHidden] =
+    useState(false);
+
+  const guestCreatingRef = useRef(false);
 
   const [forgotStep, setForgotStep] =
     useState("request");
@@ -2406,6 +2436,10 @@ async function approveAdminPasswordReset(
                 phone.trim(),
 
               password,
+
+              ...(isGuest && getSessionToken()
+                ? { guestToken: getSessionToken() }
+                : {}),
             }),
           }
         );
@@ -2443,6 +2477,9 @@ async function approveAdminPasswordReset(
       }
 
       setUser(data.user);
+
+      setGuestAuthOpen(false);
+      setPublicPage("landing");
 
       setPassword("");
 
@@ -2491,6 +2528,10 @@ async function approveAdminPasswordReset(
                 phone.trim(),
 
               password,
+
+              ...(isGuest && getSessionToken()
+                ? { guestToken: getSessionToken() }
+                : {}),
             }),
           }
         );
@@ -2533,6 +2574,9 @@ async function approveAdminPasswordReset(
 
       setUser(data.user);
 
+      setGuestAuthOpen(false);
+      setPublicPage("landing");
+
       setPassword("");
 
       setPage("home");
@@ -2555,7 +2599,8 @@ async function approveAdminPasswordReset(
   // LOGOUT
   // ===================================================
 
-  function logout() {
+  function logout(options = {}) {
+    const reopenAsGuest = isNativeApp() && options?.guest !== false;
     stopAndroidPush(API_URL, getSessionToken());
     localStorage.removeItem(
       "nigfilm_user"
@@ -2607,7 +2652,174 @@ async function approveAdminPasswordReset(
     setAdUnlockSuccess("");
     setAdUnlockLoading(false);
     setAdWatchLoading(false);
+
+    if (reopenAsGuest) {
+      void ensureGuest({
+        openAuth: options?.openAuth !== false,
+        message: typeof options?.message === "string" ? options.message : "",
+      });
+    }
   }
+
+  // ===================================================
+  // GUEST (BAKO) - kallo/siyayya ba tare da account ba
+  // ===================================================
+
+  async function ensureGuest({ openAuth = false, message = "" } = {}) {
+    if (guestCreatingRef.current) return;
+    guestCreatingRef.current = true;
+    try {
+      const response = await fetch(`${API_URL}/api/auth/guest`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ deviceId: getGuestDeviceId() }),
+      });
+      const data = await readJson(response);
+      if (!response.ok || !data?.user?.id || !data?.session?.token) {
+        throw new Error(data?.message || "Guest bai yi nasara ba.");
+      }
+      const guestUser = { ...data.user, isGuest: true };
+      localStorage.setItem("nigfilm_user", JSON.stringify(guestUser));
+      localStorage.setItem("nigfilm_session_token", data.session.token);
+      setUser(guestUser);
+      if (openAuth) {
+        setAuthMode("login");
+        setGuestAuthOpen(true);
+        setPublicPage("auth");
+      }
+      if (message) setAuthError(message);
+    } catch (error) {
+      console.error("GUEST ERROR:", error);
+      if (message) {
+        setAuthMode("login");
+        setPublicPage("auth");
+        setAuthError(message);
+      }
+    } finally {
+      guestCreatingRef.current = false;
+    }
+  }
+
+  function openGuestAuth(mode = "register") {
+    setAuthMode(mode);
+    setAuthError("");
+    setGuestAuthOpen(true);
+    setPublicPage("auth");
+  }
+
+  // App ya bude ba tare da login ba: a kirkiri guest a boye.
+  useEffect(() => {
+    if (!isNativeApp()) return;
+    if (user || getSessionToken()) return;
+    void ensureGuest();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user]);
+
+  useEffect(() => {
+    if (publicPage !== "auth" && guestAuthOpen) setGuestAuthOpen(false);
+  }, [publicPage, guestAuthOpen]);
+
+  // Account daya, waya daya: idan server ya dawo da 401, an shiga a wata waya.
+  const sessionLostRef = useRef(null);
+  sessionLostRef.current = () => {
+    let saved = null;
+    try {
+      saved = JSON.parse(localStorage.getItem("nigfilm_user") || "null");
+    } catch {
+      saved = null;
+    }
+    if (isGuestAccount(saved)) {
+      localStorage.removeItem("nigfilm_user");
+      localStorage.removeItem("nigfilm_session_token");
+      setUser(null);
+      if (isNativeApp()) void ensureGuest();
+      return;
+    }
+    const message =
+      language === "HAUSA"
+        ? "An shiga account dinka a wata waya. Ka sake shiga."
+        : "Your account was signed in on another phone. Please sign in again.";
+    logout({ openAuth: true, message });
+    setAuthMode("login");
+    setAuthError(message);
+    setPublicPage("auth");
+  };
+
+  useEffect(() => {
+    const originalFetch = window.fetch.bind(window);
+    let checking = false;
+
+    function authHeaderOf(init) {
+      const headers = init?.headers;
+      if (!headers) return "";
+      if (typeof headers.get === "function") return headers.get("Authorization") || "";
+      return headers.Authorization || headers.authorization || "";
+    }
+
+    async function verifySession() {
+      const token = localStorage.getItem("nigfilm_session_token") || "";
+      if (!token || checking) return;
+      checking = true;
+      try {
+        const response = await originalFetch(`${API_URL}/api/auth/session`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        if (
+          response.status === 401 &&
+          token === (localStorage.getItem("nigfilm_session_token") || "")
+        ) {
+          sessionLostRef.current?.();
+        }
+      } catch {
+        // babu internet: kada a fitar da shi
+      } finally {
+        checking = false;
+      }
+    }
+
+    window.fetch = async (input, init) => {
+      const response = await originalFetch(input, init);
+      try {
+        const url = typeof input === "string" ? input : input?.url || "";
+        const token = localStorage.getItem("nigfilm_session_token") || "";
+        if (
+          response.status === 401 &&
+          token &&
+          url.startsWith(API_URL) &&
+          !url.includes("/api/auth/session") &&
+          authHeaderOf(init) === `Bearer ${token}`
+        ) {
+          void verifySession();
+        }
+      } catch {
+        // ignore
+      }
+      return response;
+    };
+
+    void verifySession();
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "visible") void verifySession();
+    }, 2 * 60 * 1000);
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void verifySession();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    let resumeHandle = null;
+    try {
+      const maybe = CapacitorApp.addListener("resume", () => void verifySession());
+      Promise.resolve(maybe).then((h) => { resumeHandle = h; }).catch(() => {});
+    } catch {
+      // ba native ba
+    }
+
+    return () => {
+      window.fetch = originalFetch;
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisible);
+      resumeHandle?.remove?.();
+    };
+  }, []);
 
   // ===================================================
   // LOAD MY MOVIES
@@ -4719,7 +4931,7 @@ function requireAuth(mode = "login") {
   // AUTH PAGE
   // ===================================================
 
-  if ((!user || (browserBuy && !getSessionToken())) && publicPage === "auth") {
+  if ((!user || (isGuest && guestAuthOpen) || (browserBuy && !getSessionToken())) && publicPage === "auth") {
     const leaveAuth = (then) => () => {
       setAuthError("");
       setPublicPage("landing");
@@ -4757,6 +4969,15 @@ function requireAuth(mode = "login") {
           <p className="auth-subtitle">
             Fina-finai a hannunka.
           </p>
+
+          {isGuest && guestAuthOpen && (
+            <div className="movie-security-note" style={{ marginBottom: "12px" }}>
+              <Icon name="shield" />{" "}
+              {language === "HAUSA"
+                ? "Duk abinda ka saya ko Premium da ka biya ba tare da account ba, za a hada shi da account dinka idan ka shiga ko ka kirkira."
+                : "Anything you bought or Premium you paid for without an account will move to your account when you sign in or register."}
+            </div>
+          )}
 
           <div className="auth-switch">
             <button
@@ -5204,6 +5425,25 @@ function requireAuth(mode = "login") {
   </h1>
 </div>
       </div>
+
+      {isGuest && !guestBannerHidden && (
+        <div
+          className="movie-security-note"
+          style={{ flexBasis: "100%", order: 3, display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap", marginTop: "8px", fontSize: "12px" }}
+        >
+          <span style={{ flex: "1 1 200px" }}>
+            {language === "HAUSA"
+              ? "Babu account: idan ka goge app ko ka canza waya, za ka rasa abinda ka saya."
+              : "No account: deleting the app or changing phones loses your purchases."}
+          </span>
+          <button type="button" className="secondary-button" style={{ minHeight: "32px", padding: "4px 10px" }} onClick={() => openGuestAuth("register")}>
+            {language === "HAUSA" ? "Kirkiri Account" : "Create Account"}
+          </button>
+          <button type="button" className="mini-control" aria-label="Close" onClick={() => setGuestBannerHidden(true)}>
+            <Icon name="check" />
+          </button>
+        </div>
+      )}
 
       <div className="header-actions">
         <button
@@ -8524,13 +8764,17 @@ if (page === "adminPasswordResets") {
               <div className="details-meta">
                 <span>
                   <Icon name="user" />{" "}
-                  {user.fullName}
+                  {isGuest
+                    ? language === "HAUSA" ? "Bako (babu account)" : "Guest (no account)"
+                    : user.fullName}
                 </span>
 
-                <span>
-                  <Icon name="phone" />{" "}
-                  {user.phone}
-                </span>
+                {!isGuest && (
+                  <span>
+                    <Icon name="phone" />{" "}
+                    {user.phone}
+                  </span>
+                )}
 
                 {user?.role ===
                   "ADMIN" && (
@@ -8559,6 +8803,25 @@ if (page === "adminPasswordResets") {
                 ka saya suna cikin
                 My Movies ɗinka.
               </p>
+
+              {isGuest && (
+                <div className="auth-error" style={{ display: "grid", gap: "10px" }}>
+                  <span>
+                    <Icon name="shield" />{" "}
+                    {language === "HAUSA"
+                      ? "Kana amfani da app ba tare da account ba. Idan ka goge app ko ka canza waya, za ka rasa duk abinda ka saya da Premium. Ka kirkiri account don ka adana su."
+                      : "You are using the app without an account. If you delete the app or change phones, you will lose everything you bought and your Premium. Create an account to keep them."}
+                  </span>
+                  <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+                    <button type="button" className="secondary-button" onClick={() => openGuestAuth("register")}>
+                      <Icon name="user" /> {language === "HAUSA" ? "Kirkiri Account" : "Create Account"}
+                    </button>
+                    <button type="button" className="secondary-button" onClick={() => openGuestAuth("login")}>
+                      <Icon name="logout" /> {language === "HAUSA" ? "Shiga (Login)" : "Sign In"}
+                    </button>
+                  </div>
+                </div>
+              )}
 
               {premiumError && (
                 <div className="auth-error">
@@ -8704,6 +8967,7 @@ if (page === "adminPasswordResets") {
     <Icon name="shield" /> Transfer da buɗe access
   </button>
 )}
+{!isGuest && (
 <button
   type="button"
   className="secondary-button"
@@ -8711,6 +8975,7 @@ if (page === "adminPasswordResets") {
 >
   <Icon name="logout" /> Logout
 </button>
+)}
               </div>
             </div>
           </div>

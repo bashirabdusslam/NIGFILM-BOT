@@ -49,17 +49,21 @@ export async function createWebSession(
           1000
     );
 
-  // Share expired sessions only.
-  // Kada mu goge active sessions na user.
-  await prisma.webSession.deleteMany({
-    where: {
-      webUserId:
-        userId,
+  // Account daya, waya daya: sabon login yana fitar da tsoffin sessions.
+  // Admin (08100704760) ba a taba shi ba.
+  const sessionOwner = await prisma.webUser.findUnique({
+    where: { id: userId },
+    select: { role: true, phone: true },
+  });
+  const keepOtherSessions =
+    !sessionOwner ||
+    sessionOwner.role === "ADMIN" ||
+    ["08100704760", "+2348100704760", "2348100704760"].includes(String(sessionOwner.phone || ""));
 
-      expiresAt: {
-        lt: new Date(),
-      },
-    },
+  await prisma.webSession.deleteMany({
+    where: keepOtherSessions
+      ? { webUserId: userId, expiresAt: { lt: new Date() } }
+      : { webUserId: userId },
   });
 
   await prisma.webSession.create({

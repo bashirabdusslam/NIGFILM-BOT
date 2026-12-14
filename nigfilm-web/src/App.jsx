@@ -6,6 +6,9 @@ import AdminTransactions from "./AdminTransactions";
 import { ManualPaymentButton, ManualPaymentAdmin, ManualPaymentHistory } from "./ManualPayments";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { App as CapacitorApp } from "@capacitor/app";
+import { registerPlugin } from "@capacitor/core";
+
+const NativeDownload = registerPlugin("NativeDownload");
 import * as tus from "tus-js-client";
 import { setUploadConfig, startFileUpload, startLinkUpload, subscribeUploads } from "./uploadManager";
 import "./App.css";
@@ -3777,10 +3780,14 @@ async function buyMovie(
       }
 
       if (isNativeApp) {
-        // Android app: hand the link to the phone's browser (Chrome),
-        // which downloads it (server sends "Content-Disposition:
-        // attachment"), so progress shows in Chrome's Downloads.
-        window.location.href = fileUrl;
+        // Android app: download inside the app with the phone's
+        // DownloadManager (progress in the notification bar, file in
+        // Downloads/NIGFILM). Never opens Chrome.
+        await NativeDownload.download({
+          url: fileUrl,
+          title: film.title || "NIGFILM",
+          filename: data?.filename || `${film.title || "NIGFILM"}.mp4`,
+        });
       } else {
         // Web: the attachment header makes the browser save the file
         // and stay on this page (Chrome shows it in Downloads; iPhone
@@ -3798,8 +3805,8 @@ async function buyMovie(
       setVideoError("");
       setDownloadNotice(
         language === "HAUSA"
-          ? (isNativeApp ? "Download ya fara a Chrome. Duba Downloads na Chrome." : "Download ya fara. Duba Downloads a wayarka.")
-          : (isNativeApp ? "Download started in Chrome. Check Chrome's Downloads." : "Download started. Check your phone's Downloads.")
+          ? (isNativeApp ? "Download ya fara. Duba sanarwa (notification) a sama, ko Downloads/NIGFILM." : "Download ya fara. Duba Downloads a wayarka.")
+          : (isNativeApp ? "Download started. See the notification bar, or Downloads/NIGFILM." : "Download started. Check your phone's Downloads.")
       );
       window.setTimeout(() => setDownloadNotice(""), 10000);
     } catch (error) {
@@ -5425,25 +5432,6 @@ function requireAuth(mode = "login") {
   </h1>
 </div>
       </div>
-
-      {isGuest && !guestBannerHidden && (
-        <div
-          className="movie-security-note"
-          style={{ flexBasis: "100%", order: 3, display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap", marginTop: "8px", fontSize: "12px" }}
-        >
-          <span style={{ flex: "1 1 200px" }}>
-            {language === "HAUSA"
-              ? "Babu account: idan ka goge app ko ka canza waya, za ka rasa abinda ka saya."
-              : "No account: deleting the app or changing phones loses your purchases."}
-          </span>
-          <button type="button" className="secondary-button" style={{ minHeight: "32px", padding: "4px 10px" }} onClick={() => openGuestAuth("register")}>
-            {language === "HAUSA" ? "Kirkiri Account" : "Create Account"}
-          </button>
-          <button type="button" className="mini-control" aria-label="Close" onClick={() => setGuestBannerHidden(true)}>
-            <Icon name="check" />
-          </button>
-        </div>
-      )}
 
       <div className="header-actions">
         <button
@@ -8805,9 +8793,8 @@ if (page === "adminPasswordResets") {
               </p>
 
               {isGuest && (
-                <div className="auth-error" style={{ display: "grid", gap: "10px" }}>
-                  <span>
-                    <Icon name="shield" />{" "}
+                <div style={{ display: "grid", gap: "8px", margin: "8px 0" }}>
+                  <span style={{ fontSize: "11.5px", lineHeight: 1.45, fontWeight: 400, opacity: 0.7, textAlign: "center" }}>
                     {language === "HAUSA"
                       ? "Kana amfani da app ba tare da account ba. Idan ka goge app ko ka canza waya, za ka rasa duk abinda ka saya da Premium. Ka kirkiri account don ka adana su."
                       : "You are using the app without an account. If you delete the app or change phones, you will lose everything you bought and your Premium. Create an account to keep them."}

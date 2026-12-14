@@ -2,6 +2,7 @@ package com.nigfilm.app;
 
 import android.app.DownloadManager;
 import android.content.Context;
+import android.content.Intent;
 import android.net.Uri;
 import android.os.Environment;
 import android.webkit.CookieManager;
@@ -13,6 +14,37 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 
 @CapacitorPlugin(name = "NativeDownload")
 public class NativeDownloadPlugin extends Plugin {
+
+    @PluginMethod
+    public void openInChrome(PluginCall call) {
+        String url = call.getString("url");
+        if (url == null || url.isEmpty()) {
+            call.reject("Babu link na download.");
+            return;
+        }
+        Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        intent.addCategory(Intent.CATEGORY_BROWSABLE);
+        // Chrome starts the download (server sends Content-Disposition:
+        // attachment), shows it in Chrome's Downloads and closes the tab.
+        intent.setPackage("com.android.chrome");
+        try {
+            getContext().startActivity(intent);
+            JSObject ret = new JSObject();
+            ret.put("browser", "chrome");
+            call.resolve(ret);
+        } catch (Exception noChrome) {
+            try {
+                intent.setPackage(null);
+                getContext().startActivity(intent);
+                JSObject ret = new JSObject();
+                ret.put("browser", "default");
+                call.resolve(ret);
+            } catch (Exception e) {
+                call.reject("Babu browser a wayar nan.");
+            }
+        }
+    }
 
     @PluginMethod
     public void download(PluginCall call) {

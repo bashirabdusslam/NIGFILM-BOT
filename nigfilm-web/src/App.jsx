@@ -3801,7 +3801,7 @@ async function buyMovie(
       setVideoError("");
       setDownloadNotice(
         language === "HAUSA"
-          ? (isNativeApp ? "Download ya fara a Chrome. Duba Downloads na Chrome." : "Download ya fara. Duba Downloads a wayarka.")
+          ? (isNativeApp ? "Download ya fara a Chrome. Zai cigaba a Downloads na Chrome." : "Download ya fara. Duba Downloads a wayarka.")
           : (isNativeApp ? "Download started in Chrome. Check Chrome's Downloads." : "Download started. Check your phone's Downloads.")
       );
       window.setTimeout(() => setDownloadNotice(""), 10000);

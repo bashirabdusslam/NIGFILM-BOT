@@ -3,6 +3,9 @@ package com.nigfilm.app;
 import android.app.DownloadManager;
 import android.content.Context;
 import android.content.Intent;
+import android.os.Handler;
+import android.os.Looper;
+import android.provider.Browser;
 import android.net.Uri;
 import android.os.Environment;
 import android.webkit.CookieManager;
@@ -14,6 +17,22 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 
 @CapacitorPlugin(name = "NativeDownload")
 public class NativeDownloadPlugin extends Plugin {
+
+    // After the browser has taken the link and started the download,
+    // bring NIGFILM back to the front so the user stays in the app.
+    private void bringAppBack() {
+        final Context ctx = getContext();
+        new Handler(Looper.getMainLooper()).postDelayed(() -> {
+            try {
+                Intent back = new Intent(ctx, MainActivity.class);
+                back.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
+                        | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
+                        | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                ctx.startActivity(back);
+            } catch (Exception ignored) {
+            }
+        }, 2500);
+    }
 
     @PluginMethod
     public void openInChrome(PluginCall call) {
@@ -27,9 +46,12 @@ public class NativeDownloadPlugin extends Plugin {
         intent.addCategory(Intent.CATEGORY_BROWSABLE);
         // Chrome starts the download (server sends Content-Disposition:
         // attachment), shows it in Chrome's Downloads and closes the tab.
+        // Tie the tab to this app so Chrome closes it when the download starts.
+        intent.putExtra(Browser.EXTRA_APPLICATION_ID, getContext().getPackageName());
         intent.setPackage("com.android.chrome");
         try {
             getContext().startActivity(intent);
+            bringAppBack();
             JSObject ret = new JSObject();
             ret.put("browser", "chrome");
             call.resolve(ret);
@@ -37,6 +59,7 @@ public class NativeDownloadPlugin extends Plugin {
             try {
                 intent.setPackage(null);
                 getContext().startActivity(intent);
+                bringAppBack();
                 JSObject ret = new JSObject();
                 ret.put("browser", "default");
                 call.resolve(ret);

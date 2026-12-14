@@ -3780,10 +3780,14 @@ async function buyMovie(
       }
 
       if (isNativeApp) {
-        // Android app: give the file link straight to Chrome. Chrome
-        // starts the download (shows in Chrome's Downloads), closes the
-        // tab and the user comes back to the app.
-        await NativeDownload.openInChrome({ url: fileUrl });
+        // Android app: download inside the app with the phone's
+        // DownloadManager (progress in the notification bar, file in
+        // Downloads/NIGFILM). Never opens Chrome.
+        await NativeDownload.download({
+          url: fileUrl,
+          title: film.title || "NIGFILM",
+          filename: data?.filename || `${film.title || "NIGFILM"}.mp4`,
+        });
       } else {
         // Web: the attachment header makes the browser save the file
         // and stay on this page (Chrome shows it in Downloads; iPhone
@@ -3801,8 +3805,8 @@ async function buyMovie(
       setVideoError("");
       setDownloadNotice(
         language === "HAUSA"
-          ? (isNativeApp ? "Download ya fara a Chrome. Duba Downloads na Chrome." : "Download ya fara. Duba Downloads a wayarka.")
-          : (isNativeApp ? "Download started in Chrome. Check Chrome's Downloads." : "Download started. Check your phone's Downloads.")
+          ? (isNativeApp ? "Download ya fara. Duba sanarwa (notification) a sama, ko Downloads/NIGFILM." : "Download ya fara. Duba Downloads a wayarka.")
+          : (isNativeApp ? "Download started. See the notification bar, or Downloads/NIGFILM." : "Download started. Check your phone's Downloads.")
       );
       window.setTimeout(() => setDownloadNotice(""), 10000);
     } catch (error) {

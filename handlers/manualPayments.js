@@ -1,4 +1,12 @@
 import crypto from 'node:crypto';
+import { createDynamicAccount, paidSilpayTransactions, silpayAccountClosed, silpaySettings } from './silpay.js';
+
+export const AUTO_NOTE = 'An tabbatar ta SilPay kai tsaye';
+export const EXPIRED_NOTE = 'Account ya kare, sake danna saya';
+const naira = kobo => (Number(kobo) / 100).toLocaleString('en-NG', { maximumFractionDigits: 2 });
+const toKobo = amount => Math.round(Number(amount) * 100);
+export const autoInstructions = (amount, kind) =>
+  `Wannan account naka ne kawai na wannan saye. Tura daidai NGN ${Number(amount).toLocaleString('en-NG')}, ${kind === 'PREMIUM' ? 'Premium' : 'fim'} zai buɗe kai tsaye idan kuɗi ya shigo. Ba sai ka cika fom ba.`;
 
 export class ManualError extends Error {
   constructor(message, status = 400) { super(message); this.status = status; }
@@ -22,12 +30,15 @@ export function validateBank(body) {
   if (!/^\d{10}$/.test(String(body.accountNumber ?? '').trim()) || !data.bankName || !data.accountName) fail('Saka banki, sunan account da account number mai lambobi 10.');
   return data;
 }
-export function publicRequest(r) {
+// extra: {auto, expiresAt, silpayStatus} for requests that got a SilPay account (older apps ignore them).
+export function publicRequest(r, extra = {}) {
   if (!r) return null;
   const fields=['id','reference','webUserId','kind','filmId','plan','title','amount','durationDays','status','source',
     'bankName','accountName','accountNumber','instructions','payerName','verifiedTransferReference','transferReference','userNote','reviewNote',
     'createdBy','reviewedBy','createdAt','submittedAt','reviewedAt'];
-  return Object.fromEntries(fields.map(k=>[k,r[k]]));
+  const autoApproved = r.status==='APPROVED' && r.reviewedBy==null && String(r.verifiedTransferReference||'').startsWith('silpay:');
+  return {...Object.fromEntries(fields.map(k=>[k,r[k]])), auto:Boolean(extra.auto), autoApproved,
+    expiresAt:extra.expiresAt ?? null, ...(extra.silpayStatus?{silpayStatus:extra.silpayStatus}:{})};
 }
 function sameTarget(r, userId, product) {
   return r.webUserId===userId && r.kind===product.kind && r.filmId===product.filmId && r.plan===product.plan;
@@ -99,7 +110,124 @@ export async function reviewManualRequest(prisma,id,adminId,action,note,confirme
   },{timeout:15000});
 }
 
-export function registerManualPayments({app,prisma,requireWebUser,requireAdmin,plans}) {
+// SilPay confirmed money on a manual request's own account: approve with the admin grant logic, once.
+// Locks: user, request, payment (same order as admin approval) so webhook, polling and admin never double-grant.
+export async function settleManualSilpay(prisma, payment, paid) {
+  return prisma.$transaction(async tx=>{
+    const request=await tx.manualAccessRequest.findUnique({where:{reference:payment.orderReference}});
+    if(!request || request.webUserId!==payment.webUserId || request.source!=='USER')throw Object.assign(Error('Manual payment does not match request'),{code:'MANUAL_MISMATCH'});
+    await lockUser(tx,request.webUserId);
+    await tx.$queryRaw`SELECT "id" FROM "ManualAccessRequest" WHERE "id" = ${request.id} FOR UPDATE`;
+    await tx.$queryRaw`SELECT "id" FROM "BillstackPayment" WHERE "id" = ${payment.id} FOR UPDATE`;
+    const current=await tx.manualAccessRequest.findUnique({where:{id:request.id}});
+    const pay=await tx.billstackPayment.findUnique({where:{id:payment.id}});
+    if(pay.expectedKobo!==toKobo(current.amount))throw Object.assign(Error('Manual payment amount mismatch'),{code:'MANUAL_MISMATCH'});
+    let total=0;
+    for(const t of paid){
+      const sessionId=`silpay:${t.id}`;
+      const receipt=await tx.billstackReceipt.findUnique({where:{sessionId}});
+      if(receipt){if(receipt.paymentId!==pay.id)throw Object.assign(Error('Session belongs to another payment'),{code:'MANUAL_MISMATCH'});}
+      else await tx.billstackReceipt.create({data:{sessionId,paymentId:pay.id,amountKobo:Number(t.amountMinor),status:'RECEIVED'}});
+      total+=Number(t.amountMinor);
+    }
+    const setPayment=status=>pay.status===status?null:tx.billstackPayment.update({where:{id:pay.id},data:{status}});
+    if(current.status==='APPROVED'){await setPayment('PAID');return current;}
+    const expiredBySystem=current.status==='REJECTED' && current.reviewedBy==null && current.reviewNote===EXPIRED_NOTE;
+    if(!['PENDING_PAYMENT','SUBMITTED'].includes(current.status) && !expiredBySystem){
+      // Admin already rejected it but money arrived: keep the receipt for the admin, never grant.
+      await setPayment('REVIEW');return current;
+    }
+    const toAdmin=async note=>{
+      await setPayment('REVIEW');
+      return tx.manualAccessRequest.update({where:{id:current.id},data:{status:'SUBMITTED',submittedAt:current.submittedAt||new Date(),
+        transferReference:current.transferReference||`silpay:${paid[0].id}`.slice(0,150),reviewNote:note.slice(0,1000)}});
+    };
+    if(total<pay.expectedKobo)return toAdmin(`SilPay: an tura NGN ${naira(total)}, bai kai NGN ${naira(pay.expectedKobo)} ba. Admin ya duba.`);
+    if(current.kind==='FILM' && await tx.webPurchase.findUnique({where:{webUserId_filmId:{webUserId:current.webUserId,filmId:current.filmId}}})){
+      return toAdmin('SilPay: kuɗi sun shigo amma user ya riga ya mallaki film. Admin ya duba (mayar da kuɗi).');
+    }
+    if(total>pay.expectedKobo)console.warn('MANUAL SILPAY OVERPAYMENT:',current.reference,total-pay.expectedKobo);
+    await applyManualAccess(tx,current);
+    let verified=`silpay:${paid[0].id}`.slice(0,150);
+    const used=await tx.manualAccessRequest.findUnique({where:{verifiedTransferReference:verified}});
+    if(used && used.id!==current.id)verified=null;
+    await setPayment('PAID');
+    return tx.manualAccessRequest.update({where:{id:current.id},data:{status:'APPROVED',reviewedBy:null,reviewedAt:new Date(),
+      reviewNote:AUTO_NOTE,verifiedTransferReference:verified}});
+  },{timeout:15000});
+}
+
+// The SilPay account closed with no money: the old app sees REJECTED with a clear note and the next tap makes a new account.
+export async function expireManualSilpay(prisma, payment) {
+  return prisma.$transaction(async tx=>{
+    const request=await tx.manualAccessRequest.findUnique({where:{reference:payment.orderReference}});
+    if(!request)return null;
+    await tx.$queryRaw`SELECT "id" FROM "ManualAccessRequest" WHERE "id" = ${request.id} FOR UPDATE`;
+    await tx.$queryRaw`SELECT "id" FROM "BillstackPayment" WHERE "id" = ${payment.id} FOR UPDATE`;
+    const pay=await tx.billstackPayment.findUnique({where:{id:payment.id}});
+    if(pay.status!=='PENDING')return request;
+    await tx.billstackPayment.update({where:{id:pay.id},data:{status:'EXPIRED'}});
+    const current=await tx.manualAccessRequest.findUnique({where:{id:request.id}});
+    if(current.status==='PENDING_PAYMENT'){
+      return tx.manualAccessRequest.update({where:{id:current.id},data:{status:'REJECTED',reviewedBy:null,reviewedAt:new Date(),reviewNote:EXPIRED_NOTE}});
+    }
+    // The user said they paid: leave it for the admin with what SilPay saw.
+    if(current.status==='SUBMITTED' && !current.reviewNote){
+      return tx.manualAccessRequest.update({where:{id:current.id},data:{reviewNote:'SilPay bai ga kuɗi ba kuma account ya ƙare.'}});
+    }
+    return current;
+  },{timeout:15000});
+}
+
+export function registerManualPayments({app,prisma,requireWebUser,requireAdmin,plans,silpay=null}) {
+  const env=silpay?.env || process.env;
+  const lastCheck=new Map(), expiryCache=new Map();
+  const silpayOn=()=>Boolean(silpay?.api && silpay?.ready?.());
+  const fallbackExpiry=p=>new Date(p.createdAt).getTime()+silpaySettings(env).expiresInSeconds*1000;
+  const expiryOf=p=>expiryCache.get(p.id) ?? fallbackExpiry(p);
+
+  // Authoritative check of one manual SilPay account; used by the webhook, user polling and admin recheck.
+  async function checkSilpayManual(payment,{timeoutMs}={}) {
+    if(!payment?.accountReference || !payment.accountNumber || !silpay?.api)return {status:payment?.status,paidFound:false};
+    const va=await silpay.api(`/virtual-accounts/${encodeURIComponent(payment.accountReference)}`,timeoutMs?{timeoutMs}:{});
+    if(String(va?.id)!==payment.accountReference || String(va?.accountNumber)!==payment.accountNumber){
+      throw Object.assign(Error('SilPay account mismatch'),{code:'SILPAY_MISMATCH'});
+    }
+    const paid=paidSilpayTransactions(va);
+    if(paid.length)await settleManualSilpay(prisma,payment,paid);
+    else if(silpayAccountClosed(va,fallbackExpiry(payment)))await expireManualSilpay(prisma,payment);
+    const current=await prisma.billstackPayment.findUnique({where:{id:payment.id}});
+    return {status:current?.status || payment.status,paidFound:paid.length>0};
+  }
+  const paymentsFor=async rows=>{
+    const refs=rows.filter(r=>r.source==='USER').map(r=>r.reference);
+    if(!refs.length)return new Map();
+    const list=await prisma.billstackPayment.findMany({where:{orderReference:{in:refs},kind:'MANUAL'}});
+    return new Map(list.map(p=>[p.orderReference,p]));
+  };
+  const extraFor=(r,pays)=>{const p=pays.get(r.reference);
+    return p?{auto:true,silpayStatus:p.status,expiresAt:p.status==='PENDING'?new Date(expiryOf(p)).toISOString():null}:{};};
+  // Webhook-delay fallback: ask SilPay directly, at most every 10 seconds per request.
+  async function pollPending(rows,pays){
+    const now=Date.now();let checked=false;
+    const due=rows.filter(r=>['PENDING_PAYMENT','SUBMITTED'].includes(r.status) && pays.get(r.reference)?.status==='PENDING' &&
+      now-(lastCheck.get(r.id)||0)>=10000).slice(0,3);
+    await Promise.all(due.map(async r=>{
+      lastCheck.set(r.id,now);checked=true;
+      try{await checkSilpayManual(pays.get(r.reference),{timeoutMs:8000});}
+      catch(e){console.error('MANUAL SILPAY CHECK:',e?.code || e?.name || 'Error');}
+    }));
+    if(lastCheck.size>5000)for(const [k,v] of lastCheck)if(now-v>60000)lastCheck.delete(k);
+    return checked;
+  }
+  async function newSilpayAccount(user,p,reference){
+    if(!silpayOn() || !user?.phone || !(p.amount>0))return null;
+    try{
+      const va=await createDynamicAccount(silpay.api,{env,user,amount:p.amount,reference});
+      return va;
+    }catch(e){console.error('MANUAL SILPAY CREATE:',e?.code || e?.name || 'Error');return null;}
+  }
+
   const handler=fn=>async(req,res)=>{
     res.set('Cache-Control','private, no-store');
     try { await fn(req,res); }
@@ -110,7 +238,7 @@ export function registerManualPayments({app,prisma,requireWebUser,requireAdmin,p
   };
   app.get('/api/manual-payment/settings',requireWebUser,handler(async(req,res)=>{
     const s=await prisma.manualPaymentSettings.findUnique({where:{id:1}});
-    res.json({success:true,settings:s?.enabled?{enabled:true,bankName:s.bankName,accountName:s.accountName,accountNumber:s.accountNumber,instructions:s.instructions}:{enabled:false}});
+    res.json({success:true,settings:s?.enabled?{enabled:true,auto:silpayOn(),bankName:s.bankName,accountName:s.accountName,accountNumber:s.accountNumber,instructions:s.instructions}:{enabled:false}});
   }));
   app.get('/api/admin/manual-payment/settings',requireAdmin,handler(async(req,res)=>{
     const s=await prisma.manualPaymentSettings.findUnique({where:{id:1}});
@@ -122,27 +250,58 @@ export function registerManualPayments({app,prisma,requireWebUser,requireAdmin,p
     res.json({success:true});
   }));
   app.post('/api/manual-payment/requests',requireWebUser,handler(async(req,res)=>{
-    const userId=req.webUser.id, requestKey=keyOf(req.body?.requestKey);
+    const user=req.webUser, userId=user.id, requestKey=keyOf(req.body?.requestKey);
     const p=await productFor(prisma,plans(),req.body || {});
-    const r=await prisma.$transaction(async tx=>{
+    // account=null only looks for a request to reuse; otherwise it creates one with the given account.
+    const attempt=(account,reference)=>prisma.$transaction(async tx=>{
       await lockUser(tx,userId);
       const old=await tx.manualAccessRequest.findUnique({where:{requestKey}});
-      if(old){if(old.source!=='USER'||!sameTarget(old,userId,p))fail('Request key ya riga ya shiga wani order.',409);return old;}
+      if(old){if(old.source!=='USER'||!sameTarget(old,userId,p))fail('Request key ya riga ya shiga wani order.',409);return {r:old};}
       const settings=await tx.manualPaymentSettings.findUnique({where:{id:1}});
       if(!settings?.enabled)fail('Biyan transfer na admin ba ya aiki yanzu.',503);
       if(p.kind==='FILM' && await tx.webPurchase.findUnique({where:{webUserId_filmId:{webUserId:userId,filmId:p.filmId}}}))fail('Ka riga ka mallaki film.',409);
       // Reopen one pending request for the same product instead of creating extra payment instructions.
       const pending=await tx.manualAccessRequest.findFirst({where:{webUserId:userId,kind:p.kind,filmId:p.filmId,plan:p.plan,source:'USER',status:{in:['PENDING_PAYMENT','SUBMITTED']}},orderBy:{createdAt:'desc'}});
-      if(pending)return pending;
-      if(await tx.manualAccessRequest.count({where:{webUserId:userId,status:{in:['PENDING_PAYMENT','SUBMITTED']}}})>=10)fail('Kana da buÆ™atu da yawa da ba a gama ba.',429);
-      return tx.manualAccessRequest.create({data:{id:crypto.randomUUID(),requestKey,reference:`MAN_${crypto.randomBytes(20).toString('hex')}`,webUserId:userId,...p,
-        bankName:settings.bankName,accountName:settings.accountName,accountNumber:settings.accountNumber,instructions:settings.instructions}});
+      if(pending)return {r:pending,pending:true};
+      if(await tx.manualAccessRequest.count({where:{webUserId:userId,status:{in:['PENDING_PAYMENT','SUBMITTED']}}})>=10)fail('Kana da buƙatu da yawa da ba a gama ba.',429);
+      if(!account)return {needsNew:true};
+      const accountData=account.silpay
+        ?{bankName:account.silpay.bankName,accountName:account.silpay.accountName,accountNumber:account.silpay.accountNumber,instructions:autoInstructions(p.amount,p.kind)}
+        :{bankName:settings.bankName,accountName:settings.accountName,accountNumber:settings.accountNumber,instructions:settings.instructions};
+      const created=await tx.manualAccessRequest.create({data:{id:crypto.randomUUID(),requestKey,reference,webUserId:userId,...p,...accountData}});
+      if(account.silpay){
+        await tx.billstackPayment.create({data:{orderReference:reference,kind:'MANUAL',webUserId:userId,expectedKobo:toKobo(p.amount),
+          tokenHash:crypto.createHash('sha256').update(crypto.randomBytes(32)).digest('hex'),returnTo:'manual',status:'PENDING',
+          accountReference:account.silpay.id,accountNumber:account.silpay.accountNumber,accountName:account.silpay.accountName,bankName:account.silpay.bankName}});
+      }
+      return {r:created};
     },{timeout:10000});
-    res.json({success:true,request:publicRequest(r)});
+    let out=await attempt(null);
+    if(out.pending){
+      // A reopened SilPay request whose account has expired: confirm with SilPay, then give a fresh account.
+      const pay=(await paymentsFor([out.r])).get(out.r.reference);
+      if(pay?.status==='PENDING' && expiryOf(pay)+5*60000<Date.now()){
+        try{await checkSilpayManual(pay,{timeoutMs:8000});}catch(e){console.error('MANUAL SILPAY CHECK:',e?.code || e?.name || 'Error');}
+        out=await attempt(null);
+      }
+    }
+    if(out.needsNew){
+      const reference=`MAN_${crypto.randomBytes(20).toString('hex')}`;
+      const va=await newSilpayAccount(user,p,reference);
+      if(va?.expiresAt)expiryCache.set(reference,va.expiresAt);
+      // No SilPay account (not configured or it failed): the admin's fixed account and manual approval, as before.
+      out=await attempt({silpay:va},reference);
+    }
+    const pays=await paymentsFor([out.r]);
+    const pay=pays.get(out.r.reference);
+    if(pay && expiryCache.has(out.r.reference)){expiryCache.set(pay.id,expiryCache.get(out.r.reference));expiryCache.delete(out.r.reference);}
+    res.json({success:true,request:publicRequest(out.r,extraFor(out.r,pays))});
   }));
   app.get('/api/manual-payment/requests',requireWebUser,handler(async(req,res)=>{
-    const rows=await prisma.manualAccessRequest.findMany({where:{webUserId:req.webUser.id},orderBy:{createdAt:'desc'},take:50});
-    res.json({success:true,requests:rows.map(publicRequest)});
+    const load=()=>prisma.manualAccessRequest.findMany({where:{webUserId:req.webUser.id},orderBy:{createdAt:'desc'},take:50});
+    let rows=await load(),pays=await paymentsFor(rows);
+    if(await pollPending(rows,pays)){rows=await load();pays=await paymentsFor(rows);}
+    res.json({success:true,requests:rows.map(r=>publicRequest(r,extraFor(r,pays)))});
   }));
   app.post('/api/manual-payment/requests/:id/submit',requireWebUser,handler(async(req,res)=>{
     const payerName=text(req.body?.payerName,150), transferReference=text(req.body?.transferReference,150), userNote=text(req.body?.userNote,1000);
@@ -152,7 +311,7 @@ export function registerManualPayments({app,prisma,requireWebUser,requireAdmin,p
     const r=await prisma.manualAccessRequest.findFirst({where:{id:req.params.id,webUserId:req.webUser.id}});
     if(!r)fail('Request bai samu ba.',404);
     if(!count.count && r.status!=='SUBMITTED')fail('Ba za a sake tura wannan request ba.',409);
-    res.json({success:true,request:publicRequest(r)});
+    res.json({success:true,request:publicRequest(r,extraFor(r,await paymentsFor([r])))});
   }));
   app.get('/api/admin/manual-payment/requests',requireAdmin,handler(async(req,res)=>{
     const page=Math.max(1,Math.min(10000,Number.parseInt(req.query.page,10)||1));
@@ -161,11 +320,23 @@ export function registerManualPayments({app,prisma,requireWebUser,requireAdmin,p
     const where=status?{status}:{};
     const [rows,total]=await Promise.all([prisma.manualAccessRequest.findMany({where,orderBy:{createdAt:'desc'},skip:(page-1)*30,take:30}),prisma.manualAccessRequest.count({where})]);
     const users=await prisma.webUser.findMany({where:{id:{in:[...new Set(rows.map(r=>r.webUserId))]}},select:{id:true,fullName:true,phone:true}});
-    res.json({success:true,page,total,requests:rows.map(r=>({...publicRequest(r),user:users.find(u=>u.id===r.webUserId)||null}))});
+    const pays=await paymentsFor(rows);
+    res.json({success:true,page,total,requests:rows.map(r=>({...publicRequest(r,extraFor(r,pays)),user:users.find(u=>u.id===r.webUserId)||null}))});
   }));
   app.post('/api/admin/manual-payment/requests/:id/:action',requireAdmin,handler(async(req,res)=>{
+    if(req.params.action==='recheck'){
+      // Ask SilPay now for a request that has its own SilPay account.
+      const found=await prisma.manualAccessRequest.findUnique({where:{id:text(req.params.id,64)}});
+      if(!found)fail('Request bai samu ba.',404);
+      const pay=(await paymentsFor([found])).get(found.reference);
+      if(!pay)fail('Wannan request ba shi da account na SilPay.',400);
+      if(!silpay?.api)fail('SilPay bai gama saitawa ba.',503);
+      try{await checkSilpayManual(pay);}catch(e){console.error('MANUAL SILPAY RECHECK:',e?.code || e?.name || 'Error');fail('An kasa duba SilPay yanzu. Sake gwadawa.',502);}
+      const r=await prisma.manualAccessRequest.findUnique({where:{id:found.id}});
+      return res.json({success:true,request:publicRequest(r,extraFor(r,await paymentsFor([r])))});
+    }
     const r=await reviewManualRequest(prisma,req.params.id,req.webUser.id,req.params.action,req.body?.note,req.body?.confirmed,req.body?.verifiedTransferReference);
-    res.json({success:true,request:publicRequest(r)});
+    res.json({success:true,request:publicRequest(r,extraFor(r,await paymentsFor([r])))});
   }));
   app.get('/api/admin/manual-payment/users',requireAdmin,handler(async(req,res)=>{
     const q=text(req.query.q,100);if(q.length<2 && !/^[1-9]\d*$/.test(q))fail('Saka aÆ™alla haruffa biyu ko lambar waya.');
@@ -188,4 +359,5 @@ export function registerManualPayments({app,prisma,requireWebUser,requireAdmin,p
     },{timeout:15000});
     res.json({success:true,request:publicRequest(r)});
   }));
+  return {checkSilpayManual};
 }

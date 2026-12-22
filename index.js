@@ -10,7 +10,7 @@ import { registerFilmComments } from "./handlers/filmComments.js";
 import { registerFilmFromLink } from "./handlers/filmFromLink.js";
 import { announceFilmById, startFilmAnnounceWatcher } from "./handlers/filmAnnounce.js";
 import { flutterwaveReady, isFlutterwaveReference, registerFlutterwave, verifyFlutterwaveFilmByReference } from "./handlers/flutterwave.js";
-import { registerSilpay, silpayReady } from "./handlers/silpay.js";
+import { createSilpayApi, registerSilpay, silpayReady } from "./handlers/silpay.js";
 import { validPaystackWebhook } from "./handlers/paymentWebhookSignatures.js";
 ﻿import { registerAdminTransactions } from "./handlers/adminTransactions.js";
 import { registerManualPayments } from "./handlers/manualPayments.js";
@@ -1723,9 +1723,16 @@ registerFilmPaymentRecheck({
 });
 
 
-registerManualPayments({
+// "Saya ta bank transfer": each request gets its own SilPay account when SilPay is ready and
+// unlocks automatically; without SilPay (or if it fails) it falls back to the admin account + approval.
+const manualPayments = registerManualPayments({
   app, prisma, requireWebUser, requireAdmin,
   plans: () => PREMIUM_PLANS,
+  silpay: {
+    ready: () => silpayReady({ baseUrl: PUBLIC_BASE_URL }),
+    api: createSilpayApi({ env: process.env }),
+    env: process.env,
+  },
 });
 
 // Admin-managed film categories (home screen chips).
@@ -1768,6 +1775,7 @@ registerFlutterwave({
 // Same initialize response as Flutterwave; authorizationUrl is a server-rendered transfer page.
 ({ recheckSilpay } = registerSilpay({
   app, prisma, requireWebUser,
+  checkManualPayment: payment => manualPayments.checkSilpayManual(payment),
   plans: () => PREMIUM_PLANS,
   expiry: getPremiumExpiryDate,
   baseUrl: PUBLIC_BASE_URL,

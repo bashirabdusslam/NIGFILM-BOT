@@ -81,21 +81,16 @@ function settings(env) {
   return { bankCode, expiresInSeconds };
 }
 
-export function registerSilpay({
-  app, prisma, requireWebUser, plans, expiry, baseUrl, webUrl, env = process.env, fetchImpl = fetch,
-}) {
-  const origin = secureOrigin(baseUrl);
-  const expiryCache = new Map();
-  const lastCheck = new Map();
-
-  async function api(path, { method = 'GET', body, idempotencyKey } = {}) {
+// Authenticated SilPay Payment Gateway call; shared by checkout and the manual-transfer flow.
+export function createSilpayApi({ env = process.env, fetchImpl = fetch } = {}) {
+  return async function api(path, { method = 'GET', body, idempotencyKey, timeoutMs = 25000 } = {}) {
     const key = secretKey(env);
     if (!key) throw Object.assign(Error('SilPay not configured'), { code: 'SILPAY_CONFIG' });
     const headers = { Authorization: `Bearer ${key}`, Accept: 'application/json' };
     if (body) headers['Content-Type'] = 'application/json';
     if (idempotencyKey) headers['Idempotency-Key'] = idempotencyKey;
     const response = await fetchImpl(API + path, {
-      method, headers, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(25000),
+      method, headers, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(timeoutMs),
     });
     let payload = null;
     try { payload = await response.json(); } catch { /* handled below */ }
@@ -106,7 +101,71 @@ export function registerSilpay({
       });
     }
     return payload.data;
+  };
+}
+
+export const silpaySettings = env => settings(env);
+
+// Creates one dynamic account for an exact Naira amount. The same key and body replay safely.
+export async function createDynamicAccount(api, { env = process.env, user, amount, reference }) {
+  const { bankCode, expiresInSeconds } = settings(env);
+  const body = {
+    accountType: 'dynamic', bankCode,
+    name: String(user.fullName || '').trim().slice(0, 100) || 'NIGFILM Customer',
+    // SilPay requires an email for a new customer; NIGFILM accounts have none.
+    email: `webuser${user.id}@nigfilm.app`,
+    phoneNumber: String(user.phone),
+    amount: String(amount),
+    expiresInSeconds,
+    externalReference: reference,
+  };
+  let data;
+  try {
+    data = await api('/virtual-accounts', { method: 'POST', body, idempotencyKey: reference });
+  } catch (error) {
+    // One retry with the same key and body is replay-safe (no second account).
+    if (error?.httpStatus && error.httpStatus < 500 && error.httpStatus !== 429) throw error;
+    data = await api('/virtual-accounts', { method: 'POST', body, idempotencyKey: reference });
   }
+  const va = data?.virtualAccount;
+  if (!va?.id || !/^\d{10}$/.test(String(va.accountNumber || '')) || !va.bankName ||
+      String(va.type || '').toUpperCase() !== 'DYNAMIC' ||
+      (va.amountMinor != null && Number(va.amountMinor) !== toKobo(amount))) {
+    throw Object.assign(Error('Incomplete SilPay account'), { code: 'SILPAY_SHAPE' });
+  }
+  return {
+    id: String(va.id), accountNumber: String(va.accountNumber), bankName: String(va.bankName),
+    accountName: String(va.accountName || va.displayName || 'NIGFILM'), expiresAt: parseSilpayDate(va.expiresAt),
+  };
+}
+
+// Successful NGN collections on an account read from SilPay.
+export function paidSilpayTransactions(va) {
+  const transactions = Array.isArray(va?.transactions) ? va.transactions : [];
+  return transactions.filter(t => paidStatuses.has(String(t?.status || '').toUpperCase()) &&
+    t?.id && (t.currency == null || t.currency === 'NGN') && Number.isSafeInteger(Number(t.amountMinor)) && Number(t.amountMinor) > 0);
+}
+
+// True once the account can no longer receive money (closed, failed or past expiry plus 5 minutes).
+export function silpayAccountClosed(va, fallbackExpiresAt) {
+  const transactions = Array.isArray(va?.transactions) ? va.transactions : [];
+  const expiresAt = parseSilpayDate(va?.expiresAt) ?? fallbackExpiresAt ?? null;
+  return closedAccountStatuses.has(String(va?.status || '').toUpperCase()) ||
+    transactions.some(t => failedTransactionStatuses.has(String(t?.status || '').toUpperCase())) ||
+    Boolean(expiresAt && expiresAt + 5 * 60000 < Date.now());
+}
+
+export const isManualSilpayPayment = payment => Boolean(payment && payment.kind === 'MANUAL' &&
+  typeof payment.orderReference === 'string' && /^MAN_[a-f0-9]{40}$/.test(payment.orderReference));
+
+export function registerSilpay({
+  app, prisma, requireWebUser, plans, expiry, baseUrl, webUrl, env = process.env, fetchImpl = fetch, checkManualPayment = null,
+}) {
+  const origin = secureOrigin(baseUrl);
+  const expiryCache = new Map();
+  const lastCheck = new Map();
+
+  const api = createSilpayApi({ env, fetchImpl });
 
   async function initialize(req, res, kind) {
     const sendError = (status, message, extra = {}) => res.status(status).json({ success: false, message, ...extra });
@@ -152,36 +211,12 @@ export function registerSilpay({
         return created;
       });
 
-      const { bankCode, expiresInSeconds } = settings(env);
-      const body = {
-        accountType: 'dynamic', bankCode,
-        name: String(user.fullName || '').trim().slice(0, 100) || 'NIGFILM Customer',
-        // SilPay requires an email for a new customer; NIGFILM accounts have none.
-        email: `webuser${user.id}@nigfilm.app`,
-        phoneNumber: String(user.phone),
-        amount: String(amount),
-        expiresInSeconds,
-        externalReference: reference,
-      };
-      let data;
-      try {
-        data = await api('/virtual-accounts', { method: 'POST', body, idempotencyKey: reference });
-      } catch (error) {
-        // One retry with the same key and body is replay-safe (no second account).
-        if (error?.httpStatus && error.httpStatus < 500 && error.httpStatus !== 429) throw error;
-        data = await api('/virtual-accounts', { method: 'POST', body, idempotencyKey: reference });
-      }
-      const va = data?.virtualAccount;
-      if (!va?.id || !/^\d{10}$/.test(String(va.accountNumber || '')) || !va.bankName ||
-          String(va.type || '').toUpperCase() !== 'DYNAMIC' ||
-          (va.amountMinor != null && Number(va.amountMinor) !== expectedKobo)) {
-        throw Object.assign(Error('Incomplete SilPay account'), { code: 'SILPAY_SHAPE' });
-      }
+      const va = await createDynamicAccount(api, { env, user, amount, reference });
       await prisma.billstackPayment.update({ where: { id: payment.id }, data: {
         accountReference: String(va.id), accountNumber: String(va.accountNumber),
         accountName: String(va.accountName || va.displayName || 'NIGFILM'), bankName: String(va.bankName), status: 'PENDING',
       } });
-      const expiresAt = parseSilpayDate(va.expiresAt);
+      const expiresAt = va.expiresAt;
       if (expiresAt) expiryCache.set(payment.id, expiresAt);
       return res.json({
         success: true, provider: 'silpay', reference,
@@ -242,9 +277,7 @@ export function registerSilpay({
     }
     const expiresAt = parseSilpayDate(va.expiresAt);
     if (expiresAt) expiryCache.set(payment.id, expiresAt);
-    const transactions = Array.isArray(va.transactions) ? va.transactions : [];
-    const paid = transactions.filter(t => paidStatuses.has(String(t?.status || '').toUpperCase()) &&
-      t?.id && (t.currency == null || t.currency === 'NGN') && Number.isSafeInteger(Number(t.amountMinor)) && Number(t.amountMinor) > 0);
+    const paid = paidSilpayTransactions(va);
     for (const t of paid) {
       const amountKobo = Number(t.amountMinor);
       if (amountKobo > payment.expectedKobo) {
@@ -255,9 +288,7 @@ export function registerSilpay({
         amountKobo >= payment.expectedKobo ? payment.expectedKobo : amountKobo, expiry);
     }
     if (!paid.length) {
-      const closed = closedAccountStatuses.has(String(va.status || '').toUpperCase()) ||
-        transactions.some(t => failedTransactionStatuses.has(String(t?.status || '').toUpperCase())) ||
-        (expiresAt && expiresAt + 5 * 60000 < Date.now());
+      const closed = silpayAccountClosed(va, expiresAt);
       if (closed) await markExpired(payment);
     }
     const current = await prisma.billstackPayment.findUnique({ where: { id: payment.id } });
@@ -321,12 +352,14 @@ export function registerSilpay({
       if (typeof accountId === 'string' && accountId && accountId.length <= 128) {
         payment = await prisma.billstackPayment.findUnique({ where: { accountReference: accountId } });
       }
-      if (!payment && isSilpayReference(merchantReference)) {
+      if (!payment && (isSilpayReference(merchantReference) || /^MAN_[a-f0-9]{40}$/.test(String(merchantReference || '')))) {
         payment = await prisma.billstackPayment.findUnique({ where: { orderReference: merchantReference } });
       }
+      // Manual "Saya ta bank transfer" requests that got a SilPay account.
+      const manual = isManualSilpayPayment(payment) && typeof checkManualPayment === 'function';
       // Not a NIGFILM checkout (e.g. the business's static accounts): acknowledge.
-      if (!isSilpayPayment(payment)) return res.sendStatus(200);
-      const result = await checkPayment(payment);
+      if (!manual && !isSilpayPayment(payment)) return res.sendStatus(200);
+      const result = manual ? await checkManualPayment(payment) : await checkPayment(payment);
       if ((type === 'transfer.received' || type === 'transaction.successful') &&
           !result.paidFound && result.status !== 'PAID' && result.status !== 'REVIEW') {
         // SilPay has not exposed the collection yet; ask for a retry.

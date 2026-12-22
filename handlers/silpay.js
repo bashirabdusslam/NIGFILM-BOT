@@ -355,6 +355,7 @@ export function registerSilpay({
 }
 
 const icons = {
+  lock: '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>',
   bank: '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10l9-6 9 6"/><path d="M5 10v8M9 10v8M15 10v8M19 10v8"/><path d="M3 20h18"/></svg>',
   copy: '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>',
   clock: '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
@@ -362,22 +363,40 @@ const icons = {
   alert: '<svg viewBox="0 0 24 24" width="56" height="56" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><circle cx="12" cy="12" r="10"/><path d="M12 7v6M12 17h.01"/></svg>',
 };
 
-const styles = `*{box-sizing:border-box}body{margin:0;background:#080808;color:#fff;font:16px/1.5 Arial,Helvetica,sans-serif;padding:12px}
-main{max-width:440px;margin:12px auto;padding:20px;background:#151515;border:1px solid #2a2a2a;border-radius:18px}
-h1{color:#d4af37;font-size:22px;margin:0 0 4px;letter-spacing:1px}.muted{color:#a8a8a8;font-size:14px}
-.amount{font-size:34px;font-weight:800;margin:10px 0 4px;color:#fff}.row{display:flex;align-items:center;gap:10px;color:#d4af37}
-.box{background:#0d0d0d;border:1px solid #3a3220;border-radius:14px;padding:16px;margin:16px 0;overflow:hidden}
-@media (max-width:380px){.acct button.copy{width:100%}}
-.label{color:#a8a8a8;font-size:13px;margin-top:10px}.value{font-size:17px;font-weight:600}
-.acct{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;margin-top:4px}.acct strong{min-width:0;font-size:clamp(22px,7.2vw,30px);letter-spacing:1.5px;font-variant-numeric:tabular-nums;word-break:break-all}
-button.copy{flex:0 0 auto;display:inline-flex;align-items:center;justify-content:center;gap:6px;cursor:pointer;background:#d4af37;color:#111;border:0;border-radius:10px;padding:10px 12px;font:inherit;font-weight:700}
-.timer{display:flex;align-items:center;gap:8px;color:#d4af37;font-weight:700}.status{display:flex;align-items:center;gap:10px;margin:14px 0}
-.spin{width:18px;height:18px;border:3px solid #333;border-top-color:#d4af37;border-radius:50%;animation:s 1s linear infinite}@keyframes s{to{transform:rotate(360deg)}}
-.btn{display:block;text-align:center;background:#d4af37;color:#111;padding:14px;border-radius:12px;text-decoration:none;font-weight:700;margin-top:12px}
-.done{text-align:center;color:#4ade80}.bad{text-align:center;color:#f87171}[hidden]{display:none!important}`;
+const styles = `*{box-sizing:border-box}html,body{margin:0}
+body{min-height:100vh;background:radial-gradient(120% 60% at 50% 0%,#2a2210 0%,#0b0b0b 55%,#070707 100%);color:#f5f5f5;font:15px/1.5 -apple-system,"Segoe UI",Roboto,Arial,sans-serif;padding:16px 14px 28px}
+main{max-width:430px;margin:0 auto}
+.top{display:flex;align-items:center;justify-content:space-between;margin:4px 2px 18px}
+.brand{font-weight:900;font-size:20px;letter-spacing:3px;color:#e1bb3e}
+.secure{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:#9be7b0;background:rgba(74,222,128,.1);border:1px solid rgba(74,222,128,.25);padding:5px 10px;border-radius:999px}
+.hero{text-align:center;padding:22px 16px 18px;border-radius:22px;background:linear-gradient(160deg,#e9c552 0%,#c9a032 100%);color:#141006;box-shadow:0 12px 30px rgba(225,187,62,.18)}
+.hero small{display:block;font-size:13px;font-weight:600;opacity:.8}
+.hero .amount{font-size:clamp(34px,11vw,44px);font-weight:900;letter-spacing:.5px;margin:2px 0 0}
+.card{margin-top:14px;background:#121212;border:1px solid #262626;border-radius:20px;padding:18px}
+.bank{display:flex;align-items:center;gap:12px}
+.bank .ic{width:44px;height:44px;border-radius:12px;display:grid;place-items:center;background:rgba(225,187,62,.12);color:#e1bb3e;flex:0 0 auto}
+.bank b{display:block;font-size:17px}.bank span{font-size:12px;color:#9a9a9a}
+.lbl{font-size:12px;color:#9a9a9a;text-transform:uppercase;letter-spacing:1px;margin:16px 0 6px}
+.num{font-size:clamp(28px,9vw,34px);font-weight:800;letter-spacing:2px;font-variant-numeric:tabular-nums;color:#fff;word-break:break-all}
+button.copy{width:100%;margin-top:12px;display:flex;align-items:center;justify-content:center;gap:8px;background:#e1bb3e;color:#141006;border:0;border-radius:14px;padding:14px;font:inherit;font-size:16px;font-weight:800;cursor:pointer}
+button.copy.ok{background:#4ade80}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px}
+.cell{background:#0b0b0b;border:1px solid #222;border-radius:14px;padding:10px 12px;min-width:0}
+.cell .lbl{margin:0 0 2px}.cell b{display:block;font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.timer{margin-top:14px}.trow{display:flex;align-items:center;justify-content:space-between;font-size:13px;color:#cfcfcf}
+.trow b{color:#e1bb3e;font-variant-numeric:tabular-nums;font-size:15px}
+.bar{height:6px;background:#222;border-radius:9px;overflow:hidden;margin-top:8px}.bar i{display:block;height:100%;width:100%;background:linear-gradient(90deg,#e1bb3e,#f3d677);border-radius:9px;transition:width 1s linear}
+.status{display:flex;align-items:center;gap:12px;margin-top:14px;background:#0f1a12;border:1px solid #1f3a26;border-radius:14px;padding:12px 14px;font-size:14px;color:#d9f5e1}
+.dot{width:10px;height:10px;border-radius:50%;background:#4ade80;flex:0 0 auto;box-shadow:0 0 0 0 rgba(74,222,128,.6);animation:p 1.6s infinite}@keyframes p{70%{box-shadow:0 0 0 10px rgba(74,222,128,0)}100%{box-shadow:0 0 0 0 rgba(74,222,128,0)}}
+.steps{list-style:none;padding:0;margin:14px 0 0}.steps li{display:flex;gap:12px;align-items:flex-start;padding:8px 0;color:#cfcfcf;font-size:14px}
+.steps li i{font-style:normal;width:24px;height:24px;border-radius:50%;display:grid;place-items:center;background:#1d1d1d;border:1px solid #333;color:#e1bb3e;font-size:12px;font-weight:800;flex:0 0 auto}
+.note{font-size:12.5px;color:#8a8a8a;text-align:center;margin:14px 6px 0}
+.btn{display:block;text-align:center;border:1px solid #3a3220;color:#e1bb3e;padding:14px;border-radius:14px;text-decoration:none;font-weight:800;margin-top:16px;background:transparent}
+.state{text-align:center;padding:34px 18px}.state p{font-size:16px;margin:12px 0 0}.state small{display:block;color:#9a9a9a;margin-top:8px}
+.done{color:#4ade80}.bad{color:#f87171}.state p{color:#f5f5f5}[hidden]{display:none!important}`;
 
 function page({ body }) {
-  return `<!doctype html><html lang="ha"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>NIGFILM payment</title><style>${styles}</style></head><body><main><h1>NIGFILM</h1>${body}</main></body></html>`;
+  return `<!doctype html><html lang="ha"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#0b0b0b"><title>NIGFILM - Biya</title><style>${styles}</style></head><body><main><div class="top"><span class="brand">NIGFILM</span><span class="secure">${icons.lock}Amintacce</span></div>${body}</main></body></html>`;
 }
 
 function checkoutPage({ payment, token, returnUrl, expiresAt, nonce }) {
@@ -385,31 +404,38 @@ function checkoutPage({ payment, token, returnUrl, expiresAt, nonce }) {
   const state = payment.status;
   const body = `
 <div id="pay"${state === 'PENDING' ? '' : ' hidden'}>
-  <p class="muted">Tura daidai wannan kuɗi zuwa account ɗin da ke ƙasa:</p>
-  <div class="amount">NGN ${esc(naira)}</div>
-  <div class="box">
-    <div class="row">${icons.bank}<span class="value">${esc(payment.bankName)}</span></div>
-    <div class="label">Account number</div>
-    <div class="acct"><strong id="acct">${esc(payment.accountNumber)}</strong><button class="copy" id="copy" type="button">${icons.copy}<span>Kwafa</span></button></div>
-    <div class="label">Sunan account</div><div class="value">${esc(payment.accountName)}</div>
-    <div class="label">Adadi</div><div class="value">NGN ${esc(naira)}</div>
+  <div class="hero"><small>Kuɗin da za ka tura</small><div class="amount">NGN ${esc(naira)}</div></div>
+  <div class="card">
+    <div class="bank"><span class="ic">${icons.bank}</span><div><b>${esc(payment.bankName)}</b><span>Bankin da za ka tura wa</span></div></div>
+    <div class="lbl">Account number</div>
+    <div class="num" id="acct">${esc(payment.accountNumber)}</div>
+    <button class="copy" id="copy" type="button">${icons.copy}<span>Kwafi account number</span></button>
+    <div class="grid">
+      <div class="cell"><div class="lbl">Sunan account</div><b>${esc(payment.accountName)}</b></div>
+      <div class="cell"><div class="lbl">Adadi</div><b>NGN ${esc(naira)}</b></div>
+    </div>
+    <div class="timer"><div class="trow"><span>Account zai ƙare cikin</span><b id="left">--:--</b></div><div class="bar"><i id="bar"></i></div></div>
   </div>
-  <div class="timer">${icons.clock}<span>Account zai ƙare cikin <span id="left">--:--</span></span></div>
-  <div class="status"><span class="spin"></span><span id="msg">Ana jiran transfer ɗinka. Za a buɗe kai tsaye idan kuɗi ya shigo.</span></div>
-  <p class="muted">Wannan account na wannan order ne kawai, kuma sau ɗaya ake amfani da shi. Kada ka sake biya idan ka riga ka tura kuɗi.</p>
+  <div class="status"><span class="dot"></span><span id="msg">Ana jiran transfer ɗinka. Fim zai buɗe kai tsaye idan kuɗi ya shigo.</span></div>
+  <ol class="steps">
+    <li><i>1</i><span>Danna Kwafi don ɗaukar account number.</span></li>
+    <li><i>2</i><span>Buɗe app ɗin bankinka ka tura daidai NGN ${esc(naira)}.</span></li>
+    <li><i>3</i><span>Dawo nan, fim ɗinka zai buɗe da kansa.</span></li>
+  </ol>
+  <p class="note">Wannan account na wannan saye ne kawai. Kada ka sake biya idan ka riga ka tura kuɗi.</p>
 </div>
-<div id="paid" class="done"${state === 'PAID' ? '' : ' hidden'}>${icons.check}<p>An tabbatar da biyan kuɗi. An buɗe maka.</p></div>
-<div id="review" class="bad"${state === 'REVIEW' ? '' : ' hidden'}>${icons.alert}<p>Kuɗin da aka tura bai kai farashin ba. Tuntuɓi customer care da reference: ${esc(payment.orderReference)}. Kada ka sake biya.</p></div>
-<div id="expired" class="bad"${['EXPIRED', 'FAILED'].includes(state) ? '' : ' hidden'}>${icons.alert}<p>Wannan account ya ƙare. Idan ba ka tura kuɗi ba, koma NIGFILM ka sake danna Buy. Idan ka riga ka tura, tuntuɓi customer care da reference: ${esc(payment.orderReference)}.</p></div>
+<div id="paid" class="card state done"${state === 'PAID' ? '' : ' hidden'}>${icons.check}<p>An tabbatar da biyan kuɗi. An buɗe maka fim.</p><small>Ana mayar da kai NIGFILM...</small></div>
+<div id="review" class="card state bad"${state === 'REVIEW' ? '' : ' hidden'}>${icons.alert}<p>Kuɗin da aka tura bai kai farashin ba.</p><small>Tuntuɓi customer care da reference: ${esc(payment.orderReference)}. Kada ka sake biya.</small></div>
+<div id="expired" class="card state bad"${['EXPIRED', 'FAILED'].includes(state) ? '' : ' hidden'}>${icons.alert}<p>Wannan account ya ƙare.</p><small>Idan ba ka tura kuɗi ba, koma NIGFILM ka sake danna Buy. Idan ka riga ka tura, tuntuɓi customer care da reference: ${esc(payment.orderReference)}.</small></div>
 <a class="btn" id="back" href="${esc(returnUrl)}">Komawa NIGFILM</a>`;
   const script = `<script nonce="${nonce}">(function(){
 var expires=${Number(expiresAt) || 0},back=${JSON.stringify(returnUrl)},state=${JSON.stringify(state)};
-var $=function(id){return document.getElementById(id)};
+var $=function(id){return document.getElementById(id)};var total=Math.max(expires-Date.now(),1);
 function show(s){state=s;$('pay').hidden=s!=='PENDING';$('paid').hidden=s!=='PAID';$('review').hidden=s!=='REVIEW';$('expired').hidden=!(s==='EXPIRED'||s==='FAILED');
  if(s==='PAID'){setTimeout(function(){location.href=back},2500)}}
-var c=$('copy');if(c)c.addEventListener('click',function(){var t=$('acct').textContent;function ok(){c.lastChild.textContent='An kwafa'}
+var c=$('copy');if(c)c.addEventListener('click',function(){var t=$('acct').textContent;function ok(){c.lastChild.textContent='An kwafa';c.classList.add('ok');setTimeout(function(){c.lastChild.textContent='Kwafi account number';c.classList.remove('ok')},2500)}
  if(navigator.clipboard)navigator.clipboard.writeText(t).then(ok,function(){});else{var r=document.createRange();r.selectNode($('acct'));getSelection().removeAllRanges();getSelection().addRange(r);try{document.execCommand('copy');ok()}catch(e){}}});
-function tick(){var ms=expires-Date.now();if(ms<0)ms=0;var m=Math.floor(ms/60000),s=Math.floor(ms%60000/1000);$('left').textContent=(m<10?'0':'')+m+':'+(s<10?'0':'')+s;
+function tick(){var ms=expires-Date.now();if(ms<0)ms=0;var m=Math.floor(ms/60000),s=Math.floor(ms%60000/1000);$('left').textContent=(m<10?'0':'')+m+':'+(s<10?'0':'')+s;var b=$('bar');if(b)b.style.width=Math.min(100,ms/total*100)+'%';
  if(ms===0&&state==='PENDING')$('msg').textContent='Lokaci ya ƙare. Idan ka riga ka tura kuɗi, jira kaɗan, ana duba.'}
 if(state==='PENDING'){tick();setInterval(tick,1000)}
 function poll(){if(state!=='PENDING')return;fetch('/silpay/status/${token}',{cache:'no-store'}).then(function(r){if(!r.ok)throw 0;return r.json()}).then(function(d){

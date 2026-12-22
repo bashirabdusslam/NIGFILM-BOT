@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 
-const providers = { paystack: 'Paystack', flutterwave: 'Flutterwave', billstack: 'Billstack' };
+const providers = { paystack: 'Paystack', flutterwave: 'Flutterwave', billstack: 'Billstack', silpay: 'SilPay' };
 
 export default function AdminPaymentProvider({ apiUrl, token }) {
   const [settings, setSettings] = useState(null);
@@ -66,7 +66,7 @@ export default function AdminPaymentProvider({ apiUrl, token }) {
             setNotice('');
           }}>
             <option value="" disabled>Zaɓi hanya</option>
-            {['paystack', 'flutterwave'].map(value => <option key={value} value={value} disabled={!settings.available[value]}>
+            {['paystack', 'flutterwave', 'silpay'].map(value => <option key={value} value={value} disabled={!settings.available[value]}>
               {providers[value]}{settings.available[value] ? '' : ' — ba a gama saitawa ba'}
             </option>)}
           </select>

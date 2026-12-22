@@ -95,8 +95,12 @@ export function registerBillstack({app, prisma, requireWebUser, plans, expiry, b
     });
   }
 
-  const findCheckout = async token => /^[a-f0-9]{64}$/.test(String(token || ''))
-    ? prisma.billstackPayment.findUnique({where:{tokenHash:hash(token)}}) : null;
+  // SilPay checkouts share this table under an SLP_ reference; Billstack routes never serve them.
+  const findCheckout = async token => {
+    if (!/^[a-f0-9]{64}$/.test(String(token || ''))) return null;
+    const payment = await prisma.billstackPayment.findUnique({where:{tokenHash:hash(token)}});
+    return payment && !String(payment.orderReference).startsWith('SLP_') ? payment : null;
+  };
   app.post('/billstack/account/:token', async (req,res) => {
     res.set('Cache-Control','private, no-store');
     let payment, claimed = false;
@@ -171,7 +175,7 @@ export function registerBillstack({app, prisma, requireWebUser, plans, expiry, b
           (verified.currency && verified.currency !== 'NGN')) return res.sendStatus(400);
       const payment = await prisma.billstackPayment.findUnique({where:{accountReference:String(verified.reference || '')}});
       // Old Kolidata accounts must not unlock NIGFILM purchases.
-      if (!payment) return res.json({status:true,message:'successful'});
+      if (!payment || String(payment.orderReference).startsWith('SLP_')) return res.json({status:true,message:'successful'});
       if (String(verified.nuban || '') !== payment.accountNumber) return res.sendStatus(400);
       const amountKobo = toKobo(verified.amount);
       await fulfillVerifiedPayment(prisma, payment, sessionId, amountKobo, expiry);

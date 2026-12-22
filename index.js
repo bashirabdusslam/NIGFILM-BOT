@@ -10,6 +10,7 @@ import { registerFilmComments } from "./handlers/filmComments.js";
 import { registerFilmFromLink } from "./handlers/filmFromLink.js";
 import { announceFilmById, startFilmAnnounceWatcher } from "./handlers/filmAnnounce.js";
 import { flutterwaveReady, isFlutterwaveReference, registerFlutterwave, verifyFlutterwaveFilmByReference } from "./handlers/flutterwave.js";
+import { registerSilpay, silpayReady } from "./handlers/silpay.js";
 import { validPaystackWebhook } from "./handlers/paymentWebhookSignatures.js";
 ﻿import { registerAdminTransactions } from "./handlers/adminTransactions.js";
 import { registerManualPayments } from "./handlers/manualPayments.js";
@@ -1710,8 +1711,11 @@ registerPushNotifications({
   parseImage: express.raw({ type: ["image/png", "image/jpeg"], limit: 900 * 1024, inflate: false }),
   baseUrl: PUBLIC_BASE_URL,
 });
+// Assigned once registerSilpay runs below; the admin recheck route only calls it at request time.
+let recheckSilpay = null;
 registerFilmPaymentRecheck({
   app, prisma, requireAdmin,
+  recheckSilpay: reference => recheckSilpay(reference),
   verifyPaystack: readPaystackPayment,
   verifyFlutterwave: verifyFlutterwaveFilmByReference,
   fulfill: processWebFilmPayment,
@@ -1737,7 +1741,9 @@ const getSavedProvider = registerPaymentSettings({
   app, prisma, requireAdmin,
   isReady: provider => provider === "flutterwave"
     ? flutterwaveReady({ baseUrl: PUBLIC_BASE_URL, webUrl: WEB_APP_URL })
-    : Boolean(process.env.PAYSTACK_SECRET_KEY?.trim()),
+    : provider === "silpay"
+      ? silpayReady({ baseUrl: PUBLIC_BASE_URL })
+      : Boolean(process.env.PAYSTACK_SECRET_KEY?.trim()),
 });
 
 // A saved admin choice controls new Film and Premium checkouts.
@@ -1746,6 +1752,16 @@ registerFlutterwave({
   processWebPayment: processWebFilmPayment, processPremiumPayment,
   buildWebPaymentPage, baseUrl: PUBLIC_BASE_URL, webUrl: WEB_APP_URL, getSavedProvider,
 });
+
+// SilPay one-time transfer accounts when the saved provider (or WEB_PAYMENT_PROVIDER) is "silpay".
+// Same initialize response as Flutterwave; authorizationUrl is a server-rendered transfer page.
+({ recheckSilpay } = registerSilpay({
+  app, prisma, requireWebUser,
+  plans: () => PREMIUM_PLANS,
+  expiry: getPremiumExpiryDate,
+  baseUrl: PUBLIC_BASE_URL,
+  webUrl: WEB_APP_URL,
+}));
 
 // Billstack intercepts checkout only when BILLSTACK_ENABLED=true.
 registerBillstack({

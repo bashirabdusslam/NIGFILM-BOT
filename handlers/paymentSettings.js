@@ -10,10 +10,11 @@ export function registerPaymentSettings({ app, prisma, requireAdmin, isReady, en
   async function view(res) {
     const saved = await getSavedProvider();
     const provider = saved ?? (env.WEB_PAYMENT_PROVIDER === 'flutterwave' ? 'flutterwave'
+      : env.WEB_PAYMENT_PROVIDER === 'silpay' ? 'silpay'
       : env.BILLSTACK_ENABLED === 'true' ? 'billstack' : 'paystack');
     return res.json({
       success: true, provider, source: saved ? 'admin' : 'environment',
-      available: { paystack: isReady('paystack'), flutterwave: isReady('flutterwave') },
+      available: { paystack: isReady('paystack'), flutterwave: isReady('flutterwave'), silpay: isReady('silpay') },
     });
   }
 
@@ -29,8 +30,8 @@ export function registerPaymentSettings({ app, prisma, requireAdmin, isReady, en
   app.get(path, requireAdmin, adminRoute((req, res) => view(res)));
   app.put(path, requireAdmin, adminRoute(async (req, res) => {
     const { provider } = req.body ?? {};
-    if (provider !== 'paystack' && provider !== 'flutterwave') {
-      return res.status(400).json({ success: false, message: 'Zaɓi Paystack ko Flutterwave.' });
+    if (provider !== 'paystack' && provider !== 'flutterwave' && provider !== 'silpay') {
+      return res.status(400).json({ success: false, message: 'Zaɓi Paystack, Flutterwave ko SilPay.' });
     }
     if (!isReady(provider)) {
       return res.status(409).json({ success: false, message: 'Ba a gama saitin wannan hanyar biya a server ba.' });

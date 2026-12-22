@@ -26,11 +26,20 @@ export async function recheckFilmOrder({ reference, model, verify, fulfill, tele
 }
 
 export function registerFilmPaymentRecheck({
-  app, prisma, requireAdmin, verifyPaystack, verifyFlutterwave, fulfill, fulfillTelegram,
+  app, prisma, requireAdmin, verifyPaystack, verifyFlutterwave, fulfill, fulfillTelegram, recheckSilpay,
 }) {
   app.post("/api/admin/transactions/recheck-film-payment", requireAdmin, async (req, res) => {
     res.set("Cache-Control", "no-store");
     const reference = typeof req.body?.reference === "string" ? req.body.reference : "";
+    if (recheckSilpay && /^SLP_(FILM|PREMIUM)_[a-f0-9]{32}$/.test(reference)) {
+      try {
+        const { code, ...result } = await recheckSilpay(reference);
+        return res.status(code).json(result);
+      } catch (error) {
+        console.error("SILPAY RECHECK FAILED:", error.code || error.name);
+        return res.status(503).json({ success: false, message: "An kasa sake duba wannan odar. Sake gwadawa daga baya." });
+      }
+    }
     const telegram = isTelegramPaystackReference(reference);
     const verify = reference.length <= 100 && ((telegram || paystackFilm.test(reference))
       ? verifyPaystack : flutterwaveFilm.test(reference) ? verifyFlutterwave : null);

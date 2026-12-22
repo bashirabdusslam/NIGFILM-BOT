@@ -3,7 +3,7 @@ export const transactionSql = `
 WITH entries AS (
  SELECT 'web-'||o.id AS id, o."createdAt" AS date, u."fullName" AS customer,
  u.phone AS contact, f.title AS item, o.amount, o.status AS raw_status,
- o."paymentReference" AS reference, CASE WHEN b.id IS NOT NULL THEN 'BILLSTACK' WHEN o."paymentReference" ~ '^FLW_(FILM|PREMIUM)_(APP_)?[a-f0-9]{32}$' THEN 'FLUTTERWAVE' ELSE 'PAYSTACK' END AS method,
+ o."paymentReference" AS reference, CASE WHEN o."paymentReference" ~ '^SLP_(FILM|PREMIUM)_[a-f0-9]{32}$' THEN 'SILPAY' WHEN b.id IS NOT NULL THEN 'BILLSTACK' WHEN o."paymentReference" ~ '^FLW_(FILM|PREMIUM)_(APP_)?[a-f0-9]{32}$' THEN 'FLUTTERWAVE' ELSE 'PAYSTACK' END AS method,
  'WEB_FILM' AS kind,
  ARRAY_REMOVE(ARRAY[b."accountReference", o."paymentReference"], NULL) AS lookup_references,
  b.id AS billstack_payment_id
@@ -12,7 +12,7 @@ WITH entries AS (
  WHERE NOT EXISTS (SELECT 1 FROM "ManualAccessRequest" m WHERE m.reference=o."paymentReference")
  UNION ALL
  SELECT 'premium-'||o.id,o."createdAt",u."fullName",u.phone,'Premium: '||o.plan::text,o.amount,o.status,o."paymentReference",
- CASE WHEN b.id IS NOT NULL THEN 'BILLSTACK' WHEN o."paymentReference" ~ '^FLW_(FILM|PREMIUM)_(APP_)?[a-f0-9]{32}$' THEN 'FLUTTERWAVE' ELSE 'PAYSTACK' END,'PREMIUM',
+ CASE WHEN o."paymentReference" ~ '^SLP_(FILM|PREMIUM)_[a-f0-9]{32}$' THEN 'SILPAY' WHEN b.id IS NOT NULL THEN 'BILLSTACK' WHEN o."paymentReference" ~ '^FLW_(FILM|PREMIUM)_(APP_)?[a-f0-9]{32}$' THEN 'FLUTTERWAVE' ELSE 'PAYSTACK' END,'PREMIUM',
  ARRAY_REMOVE(ARRAY[b."accountReference", o."paymentReference"], NULL), b.id
  FROM "PremiumOrder" o JOIN "WebUser" u ON u.id=o."webUserId"
  LEFT JOIN "BillstackPayment" b ON b."orderReference"=o."paymentReference"

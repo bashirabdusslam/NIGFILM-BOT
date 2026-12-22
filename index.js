@@ -1737,6 +1737,17 @@ registerFilmFromLink({ app, prisma, requireAdmin, bot, adminChatId: ADMIN_ID });
 // Auto "Sabon Film" push once a new film's video is playable (once per film, not hidden).
 startFilmAnnounceWatcher({ prisma, baseUrl: PUBLIC_BASE_URL });
 
+// Allow "silpay" in the provider CHECK constraint (idempotent, runs once per boot).
+(async () => {
+  try {
+    await prisma.$executeRawUnsafe(`ALTER TABLE "CheckoutPaymentSettings" DROP CONSTRAINT IF EXISTS "CheckoutPaymentSettings_provider"`);
+    await prisma.$executeRawUnsafe(`ALTER TABLE "CheckoutPaymentSettings" ADD CONSTRAINT "CheckoutPaymentSettings_provider" CHECK ("provider" IN ('paystack', 'flutterwave', 'silpay'))`);
+    console.log("CheckoutPaymentSettings provider constraint allows silpay");
+  } catch (e) {
+    console.error("provider constraint update failed:", e?.message);
+  }
+})();
+
 const getSavedProvider = registerPaymentSettings({
   app, prisma, requireAdmin,
   isReady: provider => provider === "flutterwave"

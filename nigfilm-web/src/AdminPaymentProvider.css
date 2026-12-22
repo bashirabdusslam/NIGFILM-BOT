@@ -1,0 +1,43 @@
+.pp-panel{margin:18px 0 26px;padding:18px;background:#1c1c1c;border:1px solid #2f2a1a;border-radius:18px;color:#f6f3e9}
+.pp-head{display:flex;gap:12px;align-items:flex-start}
+.pp-head h2{margin:0 0 4px;font-size:1.2rem;color:#e1bb3e}
+.pp-head p{margin:0;color:#bdb8aa;font-size:.92rem;line-height:1.4}
+.pp-head-icon{flex:none;display:grid;place-items:center;width:40px;height:40px;border-radius:12px;background:rgba(225,187,62,.14);color:#e1bb3e}
+.pp-head-icon .nf-icon{width:22px;height:22px}
+.pp-loading{color:#bdb8aa}
+.pp-current{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 10px;margin:16px 0;padding:14px 16px;border-radius:14px;background:linear-gradient(135deg,rgba(225,187,62,.22),rgba(225,187,62,.06));border:1px solid rgba(225,187,62,.45)}
+.pp-current-label{width:100%;font-size:.75rem;letter-spacing:.06em;text-transform:uppercase;color:#d9cfae}
+.pp-current strong{font-size:1.5rem;color:#f3cf55}
+.pp-current small{color:#bdb8aa}
+.pp-list{display:grid;gap:10px}
+@media(min-width:760px){.pp-list{grid-template-columns:repeat(3,1fr)}}
+.transactions-page .pp-card{display:flex;align-items:center;gap:12px;width:100%;min-height:76px;padding:14px;text-align:left;background:#242424;color:#f6f3e9;border:1.5px solid #3a3a3a;border-radius:14px;font:inherit;transition:border-color .15s,background .15s}
+.transactions-page .pp-card:not(:disabled):hover{border-color:#8a7430}
+.transactions-page .pp-card.is-selected{border-color:#e1bb3e;background:#2b2616;box-shadow:0 0 0 1px #e1bb3e inset}
+.transactions-page .pp-card:focus-visible{outline:2px solid #f3cf55;outline-offset:2px}
+.transactions-page .pp-card:disabled{cursor:not-allowed;opacity:1}
+.transactions-page .pp-card.is-off{opacity:.5}
+.pp-card-icon{flex:none;display:grid;place-items:center;width:40px;height:40px;border-radius:12px;background:#323232;color:#e1bb3e}
+.pp-card.is-selected .pp-card-icon{background:#e1bb3e;color:#171717}
+.pp-card-icon .nf-icon{width:20px;height:20px}
+.pp-card-body{flex:1;min-width:0;display:flex;flex-direction:column;gap:5px}
+.pp-card-top{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px}
+.pp-card-name{font-weight:700;font-size:1.02rem}
+.pp-card-text{font-size:.86rem;line-height:1.35;color:#c8c3b4}
+.pp-pill{font-size:.7rem;font-weight:700;padding:3px 8px;border-radius:999px;white-space:nowrap}
+.pp-pill-active{background:#e1bb3e;color:#171717}
+.pp-pill-ready{background:rgba(110,200,140,.15);color:#8fdca8;border:1px solid rgba(110,200,140,.35)}
+.pp-pill-off{background:#333;color:#aaa;border:1px solid #444}
+.pp-radio{flex:none;display:grid;place-items:center;width:22px;height:22px;border-radius:50%;border:2px solid #666;color:#171717}
+.pp-card.is-selected .pp-radio{background:#e1bb3e;border-color:#e1bb3e}
+.pp-radio .nf-icon{width:13px;height:13px}
+.transactions-page .pp-save{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;margin-top:16px;padding:15px;font-size:1.05rem;font-weight:700;border-radius:12px}
+@media(min-width:760px){.transactions-page .pp-save{width:auto;min-width:220px}}
+.pp-spinner{width:16px;height:16px;border:2.5px solid rgba(23,23,23,.3);border-top-color:#171717;border-radius:50%;animation:pp-spin .7s linear infinite}
+@keyframes pp-spin{to{transform:rotate(360deg)}}
+.pp-hint{margin:10px 0 0;font-size:.85rem;color:#a9a394}
+.pp-msg{display:flex;align-items:flex-start;gap:8px;margin:12px 0 0;padding:12px 14px;border-radius:12px;font-size:.92rem;line-height:1.4}
+.pp-msg .nf-icon{flex:none;margin-top:1px}
+.pp-msg-ok{background:rgba(110,200,140,.12);color:#9fe3b5;border:1px solid rgba(110,200,140,.35)}
+.transactions-page .pp-msg-error{background:rgba(255,120,120,.1);color:#ffb4b4;border:1px solid rgba(255,120,120,.35)}
+@media(max-width:520px){.pp-panel{padding:14px;margin-left:-6px;margin-right:-6px}.pp-current strong{font-size:1.3rem}}

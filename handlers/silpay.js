@@ -362,14 +362,15 @@ const icons = {
   alert: '<svg viewBox="0 0 24 24" width="56" height="56" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><circle cx="12" cy="12" r="10"/><path d="M12 7v6M12 17h.01"/></svg>',
 };
 
-const styles = `*{box-sizing:border-box}body{margin:0;background:#080808;color:#fff;font:16px/1.5 Arial,Helvetica,sans-serif;padding:20px}
-main{max-width:440px;margin:24px auto;padding:24px;background:#151515;border:1px solid #2a2a2a;border-radius:18px}
+const styles = `*{box-sizing:border-box}body{margin:0;background:#080808;color:#fff;font:16px/1.5 Arial,Helvetica,sans-serif;padding:12px}
+main{max-width:440px;margin:12px auto;padding:20px;background:#151515;border:1px solid #2a2a2a;border-radius:18px}
 h1{color:#d4af37;font-size:22px;margin:0 0 4px;letter-spacing:1px}.muted{color:#a8a8a8;font-size:14px}
-.amount{font-size:30px;font-weight:700;margin:14px 0 4px}.row{display:flex;align-items:center;gap:10px;color:#d4af37}
-.box{background:#0d0d0d;border:1px solid #2a2a2a;border-radius:14px;padding:16px;margin:16px 0}
+.amount{font-size:34px;font-weight:800;margin:10px 0 4px;color:#fff}.row{display:flex;align-items:center;gap:10px;color:#d4af37}
+.box{background:#0d0d0d;border:1px solid #3a3220;border-radius:14px;padding:16px;margin:16px 0;overflow:hidden}
+@media (max-width:380px){.acct button.copy{width:100%}}
 .label{color:#a8a8a8;font-size:13px;margin-top:10px}.value{font-size:17px;font-weight:600}
-.acct{display:flex;align-items:center;justify-content:space-between;gap:10px}.acct strong{font-size:28px;letter-spacing:2px}
-button.copy{display:inline-flex;align-items:center;gap:6px;background:#d4af37;color:#111;border:0;border-radius:10px;padding:10px 12px;font:inherit;font-weight:700}
+.acct{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;margin-top:4px}.acct strong{min-width:0;font-size:clamp(22px,7.2vw,30px);letter-spacing:1.5px;font-variant-numeric:tabular-nums;word-break:break-all}
+button.copy{flex:0 0 auto;display:inline-flex;align-items:center;justify-content:center;gap:6px;cursor:pointer;background:#d4af37;color:#111;border:0;border-radius:10px;padding:10px 12px;font:inherit;font-weight:700}
 .timer{display:flex;align-items:center;gap:8px;color:#d4af37;font-weight:700}.status{display:flex;align-items:center;gap:10px;margin:14px 0}
 .spin{width:18px;height:18px;border:3px solid #333;border-top-color:#d4af37;border-radius:50%;animation:s 1s linear infinite}@keyframes s{to{transform:rotate(360deg)}}
 .btn{display:block;text-align:center;background:#d4af37;color:#111;padding:14px;border-radius:12px;text-decoration:none;font-weight:700;margin-top:12px}

@@ -4,7 +4,7 @@ import { createHmac } from 'node:crypto';
 import { registerManualPayments, AUTO_NOTE, EXPIRED_NOTE } from '../handlers/manualPayments.js';
 import { createSilpayApi, registerSilpay } from '../handlers/silpay.js';
 
-const env = { SILPAY_SECRET_KEY: 'sk_live_example', SILPAY_WEBHOOK_SECRET: 'whsec_x' };
+const env = { SILPAY_SECRET_KEY: 'sk_live_example', SILPAY_WEBHOOK_SECRET: 'whsec_x', MANUAL_SILPAY: 'on' };
 const matches = (row, where = {}) => Object.entries(where).every(([k, v]) =>
   v && typeof v === 'object' && Array.isArray(v.in) ? v.in.includes(row[k]) : row[k] === v);
 

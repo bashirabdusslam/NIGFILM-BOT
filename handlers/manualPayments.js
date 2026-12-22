@@ -221,6 +221,8 @@ export function registerManualPayments({app,prisma,requireWebUser,requireAdmin,p
     return checked;
   }
   async function newSilpayAccount(user,p,reference){
+    // Bank-transfer button uses the admin's own account unless MANUAL_SILPAY=on (user chose this 2026-12-22).
+    if(String(env.MANUAL_SILPAY||'').toLowerCase()!=='on')return null;
     if(!silpayOn() || !user?.phone || !(p.amount>0))return null;
     try{
       const va=await createDynamicAccount(silpay.api,{env,user,amount:p.amount,reference});
